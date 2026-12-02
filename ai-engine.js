@@ -1,29 +1,34 @@
-     /* =========================================================
-   TalentOS — Segment 3: Epistemic Intelligence Core
-   Cleans extracted text, enforces 5-tag verification via
-   Gemini 3.5 Structured Outputs, and auto-discovers models.
+/* =========================================================
+   TalentOS — Segment 3: Deep Forensic Intelligence Core
+   Prioritizes exhaustive line-by-line scrubbing, full-depth
+   Gemini 3.5 analysis, and a 120s mobile timeout window.
    ========================================================= */
 
 (function initTalentOSAIEngine() {
-  const MODEL_CANDIDATES = ["gemini-3.5-flash", "gemini-3.5-flash-lite"];
+  const MODEL_CANDIDATES = ["gemini-3.5-flash", "gemini-3.5-pro", "gemini-3.5-flash-lite"];
+  const MODEL_CACHE_KEY = "talentos_deep_model_id";
   const API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
-  const REQUEST_TIMEOUT_MS = 35000;
+  const REQUEST_TIMEOUT_MS = 120000; // 120 seconds for deep forensic scrubbing
 
   const SYSTEM_INSTRUCTION = `
-You are an elite Reverse Recruiting Resume Intelligence Engine for Indian professionals targeting global remote roles.
-Analyze the candidate's raw resume text strictly and output a simplified, high-signal, factual audit.
+You are an elite Reverse Recruiting Forensic Resume Intelligence Engine for Indian professionals targeting global remote roles.
+Your #1 mandate is EXHAUSTIVE ACCURACY: scrub every single line, header, bullet, date, tool, and metric in the resume so ZERO details are missed.
 
-Strict Epistemic Rules:
-1. NEVER invent, exaggerate, or assume unstated achievements. Every claim must map strictly to the resume text.
-2. Tag every role in experience_breakdown using exactly one of these 5 epistemic tags:
-   - "Verified": Explicitly stated with concrete metrics, tools, or verifiable outcomes.
-   - "Derived": Logically calculated from stated facts (e.g., total years across roles).
-   - "Inferred": Strongly implied by context or workflow, but not explicitly proven.
-   - "Missing": Expected for global remote hiring, but absent (e.g., metrics, timezone overlap, notice period).
-   - "Conflicting": Overlapping dates, inconsistent titles, or contradictory details.
-3. Evaluate remote readiness honestly (1-10) based on distributed/async proof, global market alignment, measurable outcomes, and ATS cleanliness.
-4. Generate 3 to 5 surgical_gap_questions targeting only missing deal-breakers (timezone overlap tolerance, notice period, compensation floor) and unquantified achievements.
-5. Keep every sentence crisp, plain-English, and actionable. Zero corporate fluff.
+Strict Forensic & Epistemic Rules:
+1. NEVER invent, embellish, or assume unstated facts. Every extracted claim must map strictly to the resume text.
+2. DO NOT summarize away or skip details:
+   - Extract EVERY role, internship, freelance stint, and major project in experience_breakdown in reverse-chronological order.
+   - Preserve EVERY concrete number, percentage, currency figure, volume, team size, and deliverable in key_outcomes.
+   - Extract EVERY hard skill, domain competency, software tool, CRM, and platform mentioned anywhere in the resume (do not truncate lists).
+3. Apply epistemic verification rigorously to every experience entry:
+   - "Verified": Explicitly stated with concrete metrics, tools, or verifiable deliverables.
+   - "Derived": Logically calculated from stated facts (e.g., exact cumulative experience across roles).
+   - "Inferred": Strongly implied by workflow or domain context, but lacks explicit proof.
+   - "Missing": Expected for global remote hiring, but absent (e.g., unquantified duties, missing months in dates, no timezone overlap).
+   - "Conflicting": Overlapping employment dates, inconsistent role titles, or contradictory timelines.
+4. In audit_note for each role, explicitly call out: (a) what is solidly proven, (b) what metrics are missing, and (c) any date/timeline anomalies.
+5. Evaluate remote_readiness_score honestly (1-10) based on distributed/async evidence, measurable business impact, global market clarity, and ATS cleanliness.
+6. Generate 4 to 6 surgical_gap_questions targeting missing remote deal-breakers (US/UK/EU timezone overlap tolerance, notice period, compensation floor) and the specific unquantified achievements spotted during your scrub.
 `.trim();
 
   const RESPONSE_SCHEMA = {
@@ -116,7 +121,9 @@ Strict Epistemic Rules:
   };
 
   /* ---------------------------------------------------------
-     1. Pre-AI Text Hygiene (Fixes PDF Kerning & Divider Clutter)
+     1. Non-Destructive Pre-AI Text Hygiene
+     Removes visual divider lines and fixes PDF kerning splits
+     without deleting a single word of candidate content.
      --------------------------------------------------------- */
   function sanitizeExtractedText(rawText) {
     return rawText
@@ -145,7 +152,7 @@ Strict Epistemic Rules:
     return `Gemini API Error (${status}): ${apiMessage || "Unknown response error"}`;
   }
 
-  async function discoverActiveFlashModel(apiKey) {
+  async function discoverActiveDeepModel(apiKey) {
     try {
       const res = await fetch(`${API_BASE}?key=${encodeURIComponent(apiKey)}`);
       if (!res.ok) return null;
@@ -154,10 +161,17 @@ Strict Epistemic Rules:
         (m) =>
           Array.isArray(m.supportedGenerationMethods) &&
           m.supportedGenerationMethods.includes("generateContent") &&
-          /gemini.*flash/i.test(m.name)
+          /gemini/i.test(m.name) &&
+          !/embedding|imagen|veo|tts|audio|robotics/i.test(m.name)
       );
       if (!models.length) return null;
-      models.sort((a, b) => b.name.localeCompare(a.name));
+      // Prefer full flash/pro models over lite for deeper reasoning
+      models.sort((a, b) => {
+        const aNonLite = /lite/i.test(a.name) ? 0 : 1;
+        const bNonLite = /lite/i.test(b.name) ? 0 : 1;
+        if (bNonLite !== aNonLite) return bNonLite - aNonLite;
+        return b.name.localeCompare(a.name);
+      });
       return models[0].name.replace(/^models\//, "");
     } catch {
       return null;
@@ -186,6 +200,7 @@ Strict Epistemic Rules:
           ],
           generationConfig: {
             temperature: 0.1,
+            maxOutputTokens: 8192,
             responseMimeType: "application/json",
             responseSchema: RESPONSE_SCHEMA,
           },
@@ -209,7 +224,7 @@ Strict Epistemic Rules:
       return JSON.parse(candidateText);
     } catch (err) {
       if (err.name === "AbortError") {
-        throw new Error("Request timed out after 35s. Check mobile data signal and retry.");
+        throw new Error("Deep analysis exceeded 120s limit. Check mobile signal and retry.");
       }
       throw err;
     } finally {
@@ -218,7 +233,7 @@ Strict Epistemic Rules:
   }
 
   /* ---------------------------------------------------------
-     3. Markdown & JSON Report Formatters
+     3. Markdown Report Formatter
      --------------------------------------------------------- */
   function formatAsMarkdown(report) {
     const s = report.snapshot;
@@ -280,31 +295,45 @@ Strict Epistemic Rules:
         ? `\nAutomated Structural Checks:\n- ${extractionStats.atsStructuralWarnings.join("\n- ")}\n`
         : "";
 
-      const prompt = `Audit this candidate resume and produce the structured intelligence report.\n${structuralNotes}\n---\n${cleanedText}\n---`;
+      const prompt = `Perform an exhaustive, line-by-line forensic audit of this candidate resume. Do not skip any role, project, skill, tool, date, or metric.\n${structuralNotes}\n---\n${cleanedText}\n---`;
+
+      const cached = localStorage.getItem(MODEL_CACHE_KEY);
+      const orderedModels = cached
+        ? [cached, ...MODEL_CANDIDATES.filter((m) => m !== cached)]
+        : [...MODEL_CANDIDATES];
 
       let report = null;
+      let usedModel = null;
       let lastErr = null;
 
-      for (const modelId of MODEL_CANDIDATES) {
+      for (const modelId of orderedModels) {
         try {
           report = await callGeminiModel(modelId, cleanKey, prompt);
+          usedModel = modelId;
           break;
         } catch (err) {
           lastErr = err;
+          if (err.status === 404 && cached === modelId) {
+            localStorage.removeItem(MODEL_CACHE_KEY);
+          }
           if (err.status !== 404 && err.status !== 503) {
             throw err;
           }
         }
       }
 
-      // Self-healing fallback: discover active Flash model if static names rotate
       if (!report) {
-        const discoveredModel = await discoverActiveFlashModel(cleanKey);
-        if (discoveredModel && !MODEL_CANDIDATES.includes(discoveredModel)) {
+        const discoveredModel = await discoverActiveDeepModel(cleanKey);
+        if (discoveredModel && !orderedModels.includes(discoveredModel)) {
           report = await callGeminiModel(discoveredModel, cleanKey, prompt);
+          usedModel = discoveredModel;
         } else {
-          throw lastErr || new Error("No active Gemini Flash model available for this API key.");
+          throw lastErr || new Error("No active Gemini model available for this API key.");
         }
+      }
+
+      if (usedModel) {
+        localStorage.setItem(MODEL_CACHE_KEY, usedModel);
       }
 
       if (extractionStats?.atsStructuralWarnings?.length) {
@@ -320,6 +349,7 @@ Strict Epistemic Rules:
 
       return {
         report,
+        usedModel,
         cleanedText,
         markdown: formatAsMarkdown(report),
         jsonString: JSON.stringify(report, null, 2),
@@ -328,7 +358,7 @@ Strict Epistemic Rules:
   };
 
   /* ---------------------------------------------------------
-     5. End-to-End Pipeline Runner (Stages 1 + 2 Active)
+     5. End-to-End Pipeline Runner with Deep-Scrub Progress
      --------------------------------------------------------- */
   window.runTalentOSPipeline = async function () {
     const state = window.TalentOSState;
@@ -345,6 +375,15 @@ Strict Epistemic Rules:
     const spinner = document.getElementById("btnSpinner");
     const btnLabel = document.getElementById("btnLabel");
 
+    let elapsedTimer = null;
+
+    function stopElapsedTimer() {
+      if (elapsedTimer) {
+        clearInterval(elapsedTimer);
+        elapsedTimer = null;
+      }
+    }
+
     function setAlert(msg, type) {
       banner.textContent = msg;
       banner.className = `alert-banner alert-${type}`;
@@ -359,19 +398,31 @@ Strict Epistemic Rules:
       renderStep.className = "pipe-step";
 
       // Stage 1: Document Extraction
-      btnLabel.textContent = "1/3 Extracting Document...";
+      btnLabel.textContent = "1/3 Extracting All Text & Tables...";
       const extracted = await window.TalentOSExtractor.extractFromFile(state.selectedFile);
       state.extractionStats = extracted.stats;
       extractStep.className = "pipe-step done";
 
-      // Stage 2: Gemini 5-Tag Epistemic Verification
+      // Stage 2: Deep Forensic Epistemic Verification
       auditStep.className = "pipe-step active";
-      btnLabel.textContent = "2/3 Running Epistemic Audit...";
+      const startTime = Date.now();
+      btnLabel.textContent = "2/3 Deep Scrubbing Roles & Dates (1s)...";
+      elapsedTimer = setInterval(() => {
+        const secs = Math.floor((Date.now() - startTime) / 1000);
+        let phase = "Scrubbing Roles & Dates";
+        if (secs >= 25) phase = "Verifying Metrics & ATS Risks";
+        else if (secs >= 12) phase = "Auditing Outcomes & Skills";
+        btnLabel.textContent = `2/3 ${phase} (${secs}s)...`;
+      }, 1000);
+
       const aiResult = await window.TalentOSAIEngine.auditResume(
         extracted.rawText,
         state.apiKey,
         extracted.stats
       );
+
+      stopElapsedTimer();
+      const totalSecs = ((Date.now() - startTime) / 1000).toFixed(1);
 
       state.extractedText = aiResult.cleanedText;
       state.auditReport = aiResult.report;
@@ -379,9 +430,9 @@ Strict Epistemic Rules:
       state.reportJson = aiResult.jsonString;
       auditStep.className = "pipe-step done";
 
-      // Stage 3: Render
+      // Stage 3: Render Executive Briefing
       renderStep.className = "pipe-step active";
-      btnLabel.textContent = "3/3 Building Briefing...";
+      btnLabel.textContent = "3/3 Building Executive Cards...";
 
       rawTextContent.textContent = aiResult.cleanedText;
       reportSection.classList.remove("hidden");
@@ -400,12 +451,14 @@ Strict Epistemic Rules:
 
       renderStep.className = "pipe-step done";
       setAlert(
-        `Audit Complete for ${aiResult.report.snapshot.full_name} — Remote Score: ${aiResult.report.remote_audit.remote_readiness_score}/10.`,
+        `Deep Audit Complete in ${totalSecs}s (${aiResult.usedModel}) — ${aiResult.report.snapshot.full_name} · Remote Score: ${aiResult.report.remote_audit.remote_readiness_score}/10.`,
         "success"
       );
     } catch (err) {
+      stopElapsedTimer();
       setAlert(err.message || "Pipeline execution failed.", "error");
     } finally {
+      stopElapsedTimer();
       btn.disabled = false;
       spinner.classList.add("hidden");
       btnLabel.textContent = "Run Epistemic Resume Audit";
