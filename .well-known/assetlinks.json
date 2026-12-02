@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.talentos.app",
+      "sha256_cert_fingerprints": ["6C:9F:30:FA:30:3F:F0:EB:C3:6C:16:54:5A:A3:E1:BC:BB:EA:13:D4:C2:E0:D4:C1:42:29:EF:00:FD:C1:A2:70"]
+    }
+  }
+]
