@@ -1,12 +1,11 @@
-/* =========================================================
+     /* =========================================================
    TalentOS — Segment 3: Epistemic Intelligence Core
    Cleans extracted text, enforces 5-tag verification via
-   Gemini Structured Outputs, and handles network resilience.
+   Gemini 3.5 Structured Outputs, and auto-discovers models.
    ========================================================= */
 
 (function initTalentOSAIEngine() {
-  const PRIMARY_MODEL = "gemini-2.5-flash";
-  const FALLBACK_MODEL = "gemini-2.5-flash-lite";
+  const MODEL_CANDIDATES = ["gemini-3.5-flash", "gemini-3.5-flash-lite"];
   const API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
   const REQUEST_TIMEOUT_MS = 35000;
 
@@ -121,11 +120,8 @@ Strict Epistemic Rules:
      --------------------------------------------------------- */
   function sanitizeExtractedText(rawText) {
     return rawText
-      // Remove long visual divider lines (____, ----, ====)
       .replace(/^[_\-=•·\s]{6,}$/gm, "")
-      // Fix PDF kerning split on capital letters (e.g., "D igital" -> "Digital"), preserving "A " and "I "
       .replace(/\b([B-HJ-Z])\s+([a-z]{2,})\b/g, "$1$2")
-      // Collapse excessive blank lines
       .replace(/\n{3,}/g, "\n\n")
       .trim();
   }
@@ -147,6 +143,25 @@ Strict Epistemic Rules:
       return "Gemini servers are temporarily busy. Please retry in a few seconds.";
     }
     return `Gemini API Error (${status}): ${apiMessage || "Unknown response error"}`;
+  }
+
+  async function discoverActiveFlashModel(apiKey) {
+    try {
+      const res = await fetch(`${API_BASE}?key=${encodeURIComponent(apiKey)}`);
+      if (!res.ok) return null;
+      const data = await res.json();
+      const models = (data.models || []).filter(
+        (m) =>
+          Array.isArray(m.supportedGenerationMethods) &&
+          m.supportedGenerationMethods.includes("generateContent") &&
+          /gemini.*flash/i.test(m.name)
+      );
+      if (!models.length) return null;
+      models.sort((a, b) => b.name.localeCompare(a.name));
+      return models[0].name.replace(/^models\//, "");
+    } catch {
+      return null;
+    }
   }
 
   async function callGeminiModel(modelId, apiKey, promptText) {
@@ -255,7 +270,8 @@ Strict Epistemic Rules:
     formatAsMarkdown,
 
     async auditResume(rawText, apiKey, extractionStats = null) {
-      if (!apiKey || apiKey.trim().length < 30) {
+      const cleanKey = (apiKey || "").trim();
+      if (cleanKey.length < 30) {
         throw new Error("Missing or invalid Gemini API key.");
       }
 
@@ -266,21 +282,35 @@ Strict Epistemic Rules:
 
       const prompt = `Audit this candidate resume and produce the structured intelligence report.\n${structuralNotes}\n---\n${cleanedText}\n---`;
 
-      let report;
-      try {
-        report = await callGeminiModel(PRIMARY_MODEL, apiKey.trim(), prompt);
-      } catch (err) {
-        // Automatic fallback on transient server overload or model availability
-        if (err.status === 503 || err.status === 404) {
-          report = await callGeminiModel(FALLBACK_MODEL, apiKey.trim(), prompt);
-        } else {
-          throw err;
+      let report = null;
+      let lastErr = null;
+
+      for (const modelId of MODEL_CANDIDATES) {
+        try {
+          report = await callGeminiModel(modelId, cleanKey, prompt);
+          break;
+        } catch (err) {
+          lastErr = err;
+          if (err.status !== 404 && err.status !== 503) {
+            throw err;
+          }
         }
       }
 
-      // Merge automated structural warnings if not already captured
+      // Self-healing fallback: discover active Flash model if static names rotate
+      if (!report) {
+        const discoveredModel = await discoverActiveFlashModel(cleanKey);
+        if (discoveredModel && !MODEL_CANDIDATES.includes(discoveredModel)) {
+          report = await callGeminiModel(discoveredModel, cleanKey, prompt);
+        } else {
+          throw lastErr || new Error("No active Gemini Flash model available for this API key.");
+        }
+      }
+
       if (extractionStats?.atsStructuralWarnings?.length) {
-        const existing = new Set(report.remote_audit.ats_formatting_risks.map((x) => x.toLowerCase()));
+        const existing = new Set(
+          report.remote_audit.ats_formatting_risks.map((x) => x.toLowerCase())
+        );
         for (const warn of extractionStats.atsStructuralWarnings) {
           if (!existing.has(warn.toLowerCase())) {
             report.remote_audit.ats_formatting_risks.unshift(warn);
@@ -349,7 +379,7 @@ Strict Epistemic Rules:
       state.reportJson = aiResult.jsonString;
       auditStep.className = "pipe-step done";
 
-      // Stage 3: Render (Delegates to Segment 4 renderer if loaded, else structured preview)
+      // Stage 3: Render
       renderStep.className = "pipe-step active";
       btnLabel.textContent = "3/3 Building Briefing...";
 
@@ -359,7 +389,6 @@ Strict Epistemic Rules:
       if (typeof window.renderTalentOSReport === "function") {
         window.renderTalentOSReport(aiResult.report);
       } else {
-        // Clean intermediate preview until Segment 4 visual cards attach
         const pre = document.createElement("pre");
         pre.style.cssText =
           "background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:14px;white-space:pre-wrap;font-size:0.84rem;line-height:1.55;margin:0;";
