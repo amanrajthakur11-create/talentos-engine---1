@@ -337,7 +337,11 @@
       <!-- Card 6: Surgical Gap Questions & Interactive Calibration -->
       <article class="rep-card gap-card">
         <h3 class="rep-section-title">Surgical Gap Questions</h3>
-        <p class="gap-hint">Tap <strong>Copy Gap Qs</strong> to send this checklist, then paste the replies below to lock in a 100% Verified Master Profile.</p>
+                <p class="gap-hint">${
+          window.TalentOSState?.isPublicMode
+            ? "Prepare clear, quantified answers to these questions before your recruiter screening call to push your score to 9–10/10."
+            : "Tap <strong>Copy Gap Qs</strong> to send this checklist, then paste the replies below to lock in a 100% Verified Master Profile."
+        }</p>
         ${questionsHtml}
 
         <div class="calibrate-box">
