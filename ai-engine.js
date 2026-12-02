@@ -1,34 +1,35 @@
 /* =========================================================
-   TalentOS — Segment 3: Deep Forensic Intelligence Core
-   Prioritizes exhaustive line-by-line scrubbing, full-depth
-   Gemini 3.5 analysis, and a 120s mobile timeout window.
+   TalentOS — Segment 3 (V1.1): Deep Forensic Core + Calibration
+   - Pure raw text hygiene (fixes PDF kerning splits cleanly)
+   - Extracts Education, Credentials & Languages
+   - Merges candidate gap-question replies into Master Profile
    ========================================================= */
 
 (function initTalentOSAIEngine() {
   const MODEL_CANDIDATES = ["gemini-3.5-flash", "gemini-3.5-pro", "gemini-3.5-flash-lite"];
   const MODEL_CACHE_KEY = "talentos_deep_model_id";
   const API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
-  const REQUEST_TIMEOUT_MS = 120000; // 120 seconds for deep forensic scrubbing
+  const REQUEST_TIMEOUT_MS = 120000;
 
   const SYSTEM_INSTRUCTION = `
 You are an elite Reverse Recruiting Forensic Resume Intelligence Engine for Indian professionals targeting global remote roles.
-Your #1 mandate is EXHAUSTIVE ACCURACY: scrub every single line, header, bullet, date, tool, and metric in the resume so ZERO details are missed.
+Your #1 mandate is EXHAUSTIVE ACCURACY: scrub every line, header, bullet, date, credential, language, tool, and metric so ZERO details are missed.
 
 Strict Forensic & Epistemic Rules:
-1. NEVER invent, embellish, or assume unstated facts. Every extracted claim must map strictly to the resume text.
-2. DO NOT summarize away or skip details:
+1. NEVER invent, embellish, or assume unstated facts. Every extracted claim must map strictly to the provided resume text (and verified candidate replies, if supplied).
+2. Extract EVERYTHING without truncation:
    - Extract EVERY role, internship, freelance stint, and major project in experience_breakdown in reverse-chronological order.
    - Preserve EVERY concrete number, percentage, currency figure, volume, team size, and deliverable in key_outcomes.
-   - Extract EVERY hard skill, domain competency, software tool, CRM, and platform mentioned anywhere in the resume (do not truncate lists).
+   - Extract EVERY hard skill, software tool, CRM, and platform mentioned anywhere in the resume.
+   - Extract ALL degrees, diplomas, certifications, and GPAs in education_and_credentials, and ALL spoken/written languages in languages.
 3. Apply epistemic verification rigorously to every experience entry:
    - "Verified": Explicitly stated with concrete metrics, tools, or verifiable deliverables.
    - "Derived": Logically calculated from stated facts (e.g., exact cumulative experience across roles).
    - "Inferred": Strongly implied by workflow or domain context, but lacks explicit proof.
-   - "Missing": Expected for global remote hiring, but absent (e.g., unquantified duties, missing months in dates, no timezone overlap).
+   - "Missing": Expected for global remote hiring, but absent (e.g., unquantified duties, missing months, no timezone overlap).
    - "Conflicting": Overlapping employment dates, inconsistent role titles, or contradictory timelines.
-4. In audit_note for each role, explicitly call out: (a) what is solidly proven, (b) what metrics are missing, and (c) any date/timeline anomalies.
-5. Evaluate remote_readiness_score honestly (1-10) based on distributed/async evidence, measurable business impact, global market clarity, and ATS cleanliness.
-6. Generate 4 to 6 surgical_gap_questions targeting missing remote deal-breakers (US/UK/EU timezone overlap tolerance, notice period, compensation floor) and the specific unquantified achievements spotted during your scrub.
+4. Evaluate remote_readiness_score honestly (1-10) based on distributed/async evidence, measurable business impact, global market clarity, and ATS cleanliness.
+5. Generate 4 to 6 surgical_gap_questions targeting missing remote deal-breakers (US/UK/EU timezone overlap tolerance, notice period, compensation floor) and specific unquantified achievements.
 `.trim();
 
   const RESPONSE_SCHEMA = {
@@ -83,6 +84,23 @@ Strict Forensic & Epistemic Rules:
           required: ["company", "role_title", "duration", "tag", "key_outcomes", "audit_note"],
         },
       },
+      education_and_credentials: {
+        type: "ARRAY",
+        items: {
+          type: "OBJECT",
+          properties: {
+            credential: { type: "STRING" },
+            institution: { type: "STRING" },
+            year_or_status: { type: "STRING" },
+            score_or_detail: { type: "STRING" },
+          },
+          required: ["credential", "institution", "year_or_status", "score_or_detail"],
+        },
+      },
+      languages: {
+        type: "ARRAY",
+        items: { type: "STRING" },
+      },
       remote_audit: {
         type: "OBJECT",
         properties: {
@@ -114,6 +132,8 @@ Strict Forensic & Epistemic Rules:
     required: [
       "snapshot",
       "experience_breakdown",
+      "education_and_credentials",
+      "languages",
       "remote_audit",
       "missing_dealbreakers",
       "surgical_gap_questions",
@@ -121,21 +141,32 @@ Strict Forensic & Epistemic Rules:
   };
 
   /* ---------------------------------------------------------
-     1. Non-Destructive Pre-AI Text Hygiene
-     Removes visual divider lines and fixes PDF kerning splits
-     without deleting a single word of candidate content.
+     1. Pure Pre-AI Text Hygiene (Kerning + Divider Cleanup)
      --------------------------------------------------------- */
   function sanitizeExtractedText(rawText) {
     return rawText
       .replace(/^[_\-=•·\s]{6,}$/gm, "")
+      // Fix capital-led PDF kerning split (e.g., "D igital" -> "Digital"), preserving "A " and "I "
       .replace(/\b([B-HJ-Z])\s+([a-z]{2,})\b/g, "$1$2")
+      // Fix mid-word lowercase PDF kerning split (e.g., "Googl e" -> "Google", "Shi p ping" -> "Shipping")
+      .replace(/\b([A-Za-z]{2,})\s+([a-z])\s+([a-z]{2,})\b/g, "$1$2$3")
+      .replace(/\b([A-Za-z]{4,})\s+([a-z])\b/g, (match, left, single) => {
+        if (single === "a" || single === "s") return match;
+        return left + single;
+      })
       .replace(/\n{3,}/g, "\n\n")
       .trim();
   }
 
-  /* ---------------------------------------------------------
-     2. Human-Readable HTTP Error Translator
-     --------------------------------------------------------- */
+  function getLiveDateBanner() {
+    const todayStr = new Date().toLocaleDateString("en-US", {
+      month: "long",
+      day: "numeric",
+      year: "numeric",
+    });
+    return `System Reference Date: ${todayStr}. Any employment or education dates on or before ${todayStr} are historical/current, NOT future dates.`;
+  }
+
   function mapApiError(status, apiMessage) {
     if (status === 400) {
       return "Invalid API Key or request format. Verify your AIza... key from Google AI Studio.";
@@ -165,7 +196,6 @@ Strict Forensic & Epistemic Rules:
           !/embedding|imagen|veo|tts|audio|robotics/i.test(m.name)
       );
       if (!models.length) return null;
-      // Prefer full flash/pro models over lite for deeper reasoning
       models.sort((a, b) => {
         const aNonLite = /lite/i.test(a.name) ? 0 : 1;
         const bNonLite = /lite/i.test(b.name) ? 0 : 1;
@@ -232,8 +262,51 @@ Strict Forensic & Epistemic Rules:
     }
   }
 
+  async function runWithModelFallback(cleanKey, prompt) {
+    const cached = localStorage.getItem(MODEL_CACHE_KEY);
+    const orderedModels = cached
+      ? [cached, ...MODEL_CANDIDATES.filter((m) => m !== cached)]
+      : [...MODEL_CANDIDATES];
+
+    let report = null;
+    let usedModel = null;
+    let lastErr = null;
+
+    for (const modelId of orderedModels) {
+      try {
+        report = await callGeminiModel(modelId, cleanKey, prompt);
+        usedModel = modelId;
+        break;
+      } catch (err) {
+        lastErr = err;
+        if (err.status === 404 && cached === modelId) {
+          localStorage.removeItem(MODEL_CACHE_KEY);
+        }
+        if (err.status !== 404 && err.status !== 503) {
+          throw err;
+        }
+      }
+    }
+
+    if (!report) {
+      const discoveredModel = await discoverActiveDeepModel(cleanKey);
+      if (discoveredModel && !orderedModels.includes(discoveredModel)) {
+        report = await callGeminiModel(discoveredModel, cleanKey, prompt);
+        usedModel = discoveredModel;
+      } else {
+        throw lastErr || new Error("No active Gemini model available for this API key.");
+      }
+    }
+
+    if (usedModel) {
+      localStorage.setItem(MODEL_CACHE_KEY, usedModel);
+    }
+
+    return { report, usedModel };
+  }
+
   /* ---------------------------------------------------------
-     3. Markdown Report Formatter
+     2. Markdown Report Formatter
      --------------------------------------------------------- */
   function formatAsMarkdown(report) {
     const s = report.snapshot;
@@ -256,7 +329,21 @@ Strict Forensic & Epistemic Rules:
       lines.push(`- **Audit Note:** ${exp.audit_note}\n`);
     }
 
-    lines.push(`## 2. Remote-Readiness Audit (Score: ${r.remote_readiness_score}/10)`);
+    if ((report.education_and_credentials || []).length) {
+      lines.push("## 2. Education & Credentials");
+      for (const ed of report.education_and_credentials) {
+        lines.push(
+          `- **${ed.credential}** — ${ed.institution} (${ed.year_or_status}) | ${ed.score_or_detail}`
+        );
+      }
+      lines.push("");
+    }
+
+    if ((report.languages || []).length) {
+      lines.push(`**Languages:** ${report.languages.join(", ")}\n`);
+    }
+
+    lines.push(`## 3. Remote-Readiness Audit (Score: ${r.remote_readiness_score}/10)`);
     lines.push(`- **Hard Skills:** ${r.hard_skills.join(", ") || "None listed"}`);
     lines.push(`- **Tools & Platforms:** ${r.tools_and_platforms.join(", ") || "None listed"}`);
     lines.push(
@@ -268,17 +355,25 @@ Strict Forensic & Epistemic Rules:
     lines.push("\n**Top 3 Immediate Fixes:**");
     r.top_3_fixes.forEach((fix, i) => lines.push(`${i + 1}. ${fix}`));
 
-    lines.push("\n## 3. Missing Deal-Breakers");
-    report.missing_dealbreakers.forEach((d) => lines.push(`- ${d}`));
+    lines.push("\n## 4. Missing Deal-Breakers");
+    if (report.missing_dealbreakers.length) {
+      report.missing_dealbreakers.forEach((d) => lines.push(`- ${d}`));
+    } else {
+      lines.push("- All core remote deal-breakers verified.");
+    }
 
-    lines.push("\n## 4. Surgical Gap Questions for Candidate");
-    report.surgical_gap_questions.forEach((q, i) => lines.push(`${i + 1}. ${q}`));
+    lines.push("\n## 5. Surgical Gap Questions for Candidate");
+    if (report.surgical_gap_questions.length) {
+      report.surgical_gap_questions.forEach((q, i) => lines.push(`${i + 1}. ${q}`));
+    } else {
+      lines.push("- No open gaps remaining — ready for Engine 2 Job-Fit Matching.");
+    }
 
     return lines.join("\n");
   }
 
   /* ---------------------------------------------------------
-     4. Public AI Engine Interface
+     3. Public AI Engine Interface (Audit + Calibration)
      --------------------------------------------------------- */
   window.TalentOSAIEngine = {
     sanitizeExtractedText,
@@ -295,46 +390,9 @@ Strict Forensic & Epistemic Rules:
         ? `\nAutomated Structural Checks:\n- ${extractionStats.atsStructuralWarnings.join("\n- ")}\n`
         : "";
 
-      const prompt = `Perform an exhaustive, line-by-line forensic audit of this candidate resume. Do not skip any role, project, skill, tool, date, or metric.\n${structuralNotes}\n---\n${cleanedText}\n---`;
+      const prompt = `${getLiveDateBanner()}\n\nPerform an exhaustive, line-by-line forensic audit of this candidate resume. Extract every role, degree, certification, language, skill, tool, date, and metric.\n${structuralNotes}\n---\n${cleanedText}\n---`;
 
-      const cached = localStorage.getItem(MODEL_CACHE_KEY);
-      const orderedModels = cached
-        ? [cached, ...MODEL_CANDIDATES.filter((m) => m !== cached)]
-        : [...MODEL_CANDIDATES];
-
-      let report = null;
-      let usedModel = null;
-      let lastErr = null;
-
-      for (const modelId of orderedModels) {
-        try {
-          report = await callGeminiModel(modelId, cleanKey, prompt);
-          usedModel = modelId;
-          break;
-        } catch (err) {
-          lastErr = err;
-          if (err.status === 404 && cached === modelId) {
-            localStorage.removeItem(MODEL_CACHE_KEY);
-          }
-          if (err.status !== 404 && err.status !== 503) {
-            throw err;
-          }
-        }
-      }
-
-      if (!report) {
-        const discoveredModel = await discoverActiveDeepModel(cleanKey);
-        if (discoveredModel && !orderedModels.includes(discoveredModel)) {
-          report = await callGeminiModel(discoveredModel, cleanKey, prompt);
-          usedModel = discoveredModel;
-        } else {
-          throw lastErr || new Error("No active Gemini model available for this API key.");
-        }
-      }
-
-      if (usedModel) {
-        localStorage.setItem(MODEL_CACHE_KEY, usedModel);
-      }
+      const { report, usedModel } = await runWithModelFallback(cleanKey, prompt);
 
       if (extractionStats?.atsStructuralWarnings?.length) {
         const existing = new Set(
@@ -355,10 +413,46 @@ Strict Forensic & Epistemic Rules:
         jsonString: JSON.stringify(report, null, 2),
       };
     },
+
+    async calibrateWithAnswers(existingReport, candidateReplies, apiKey) {
+      const cleanKey = (apiKey || "").trim();
+      if (cleanKey.length < 30) {
+        throw new Error("Missing or invalid Gemini API key.");
+      }
+      if (!candidateReplies || candidateReplies.trim().length < 5) {
+        throw new Error("Paste the candidate's replies before calibrating.");
+      }
+
+      const prompt = [
+        getLiveDateBanner(),
+        "",
+        "You are calibrating an existing Candidate Intelligence Report with verified answers supplied directly by the candidate.",
+        "Rules:",
+        "1. Merge every confirmed fact, metric, tool name, shift overlap window, notice period, and compensation floor from CANDIDATE REPLIES into the JSON report.",
+        "2. Upgrade experience tags from 'Missing' or 'Inferred' to 'Verified' wherever the candidate supplied concrete facts/metrics, and update audit_note accordingly.",
+        "3. Remove resolved items from missing_dealbreakers and surgical_gap_questions (keep only genuinely unanswered items, or return empty arrays if all gaps are closed).",
+        "4. Recalculate remote_readiness_score accurately based on the newly verified profile.",
+        "",
+        "EXISTING REPORT JSON:",
+        JSON.stringify(existingReport, null, 2),
+        "",
+        "CANDIDATE REPLIES:",
+        candidateReplies.trim(),
+      ].join("\n");
+
+      const { report, usedModel } = await runWithModelFallback(cleanKey, prompt);
+
+      return {
+        report,
+        usedModel,
+        markdown: formatAsMarkdown(report),
+        jsonString: JSON.stringify(report, null, 2),
+      };
+    },
   };
 
   /* ---------------------------------------------------------
-     5. End-to-End Pipeline Runner with Deep-Scrub Progress
+     4. End-to-End Pipeline Runner
      --------------------------------------------------------- */
   window.runTalentOSPipeline = async function () {
     const state = window.TalentOSState;
@@ -397,13 +491,11 @@ Strict Forensic & Epistemic Rules:
       auditStep.className = "pipe-step";
       renderStep.className = "pipe-step";
 
-      // Stage 1: Document Extraction
       btnLabel.textContent = "1/3 Extracting All Text & Tables...";
       const extracted = await window.TalentOSExtractor.extractFromFile(state.selectedFile);
       state.extractionStats = extracted.stats;
       extractStep.className = "pipe-step done";
 
-      // Stage 2: Deep Forensic Epistemic Verification
       auditStep.className = "pipe-step active";
       const startTime = Date.now();
       btnLabel.textContent = "2/3 Deep Scrubbing Roles & Dates (1s)...";
@@ -411,7 +503,7 @@ Strict Forensic & Epistemic Rules:
         const secs = Math.floor((Date.now() - startTime) / 1000);
         let phase = "Scrubbing Roles & Dates";
         if (secs >= 25) phase = "Verifying Metrics & ATS Risks";
-        else if (secs >= 12) phase = "Auditing Outcomes & Skills";
+        else if (secs >= 12) phase = "Auditing Outcomes & Credentials";
         btnLabel.textContent = `2/3 ${phase} (${secs}s)...`;
       }, 1000);
 
@@ -430,7 +522,6 @@ Strict Forensic & Epistemic Rules:
       state.reportJson = aiResult.jsonString;
       auditStep.className = "pipe-step done";
 
-      // Stage 3: Render Executive Briefing
       renderStep.className = "pipe-step active";
       btnLabel.textContent = "3/3 Building Executive Cards...";
 
