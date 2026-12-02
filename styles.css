@@ -1306,3 +1306,16 @@ body {
 .score-w-9  { width: 90%; }
 .score-w-10 { width: 100%; }
 .ats-warn-list { margin-top: 4px; color: #991b1b; }
+/* Shared Report Container & Public-Mode Control Rules */
+.shared-report-wrap {
+  width: 100%;
+  max-width: 720px;
+  margin: -66px auto 0;
+  padding: 0 16px 96px;
+}
+
+body.public-mode .calibrate-box,
+body.public-mode #copyQuestionsBtn,
+body.public-mode #dockCopyBtn {
+  display: none !important;
+}
