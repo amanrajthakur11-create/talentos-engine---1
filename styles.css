@@ -1319,3 +1319,49 @@ body.public-mode #copyQuestionsBtn,
 body.public-mode #dockCopyBtn {
   display: none !important;
 }
+/* =========================================================
+   Native Mobile App Polish (Standalone PWA Safe Areas & Feel)
+   ========================================================= */
+html,
+body {
+  overscroll-behavior-y: contain;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.topbar {
+  padding-top: max(12px, env(safe-area-inset-top));
+  padding-left: max(16px, env(safe-area-inset-left));
+  padding-right: max(16px, env(safe-area-inset-right));
+}
+
+.main-container {
+  padding-bottom: 24px;
+}
+
+.shared-report-wrap {
+  margin-top: 4px;
+  padding-bottom: calc(88px + env(safe-area-inset-bottom));
+}
+
+.sticky-dock {
+  padding-bottom: max(10px, env(safe-area-inset-bottom));
+}
+
+.app-footer {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 8px 16px calc(28px + env(safe-area-inset-bottom));
+  text-align: center;
+}
+
+.app-footer .helper-link {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+@media all and (display-mode: standalone) {
+  #installAppBtn {
+    display: none !important;
+  }
+}
