@@ -282,21 +282,7 @@
     drawer.appendChild(list);
   }
 
-  /* ---------------------------------------------------------
-     3. Live Reference Date Injection (Fixes Future-Date False Positives)
-     --------------------------------------------------------- */
-  if (window.TalentOSAIEngine && typeof window.TalentOSAIEngine.auditResume === "function") {
-    const originalAudit = window.TalentOSAIEngine.auditResume.bind(window.TalentOSAIEngine);
-    window.TalentOSAIEngine.auditResume = async function (rawText, apiKey, extractionStats) {
-      const todayStr = new Date().toLocaleDateString("en-US", {
-        month: "long",
-        day: "numeric",
-        year: "numeric",
-      });
-      const datedText = `[System Reference Date: ${todayStr}. Any employment dates on or before ${todayStr} are historical, NOT future dates.]\n\n${rawText}`;
-      return await originalAudit(datedText, apiKey, extractionStats);
-    };
-  }
+ }
 
   /* ---------------------------------------------------------
      4. Hook Report Renderer to Auto-Save Every Completed Audit
@@ -307,8 +293,7 @@
       originalRender(report);
       saveCandidateToVault(report);
     };
-  }
-
+   
   /* ---------------------------------------------------------
      5. Mobile Keyboard Convenience (Enter to Save API Key)
      --------------------------------------------------------- */
