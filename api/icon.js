@@ -1,6 +1,7 @@
 /* =========================================================
-   TalentOS App Icon Generator (/api/icon?size=192|512)
-   Generates valid PNG app icons with zero external packages.
+   TalentOS Native App Icon Generator (/api/icon?size=192|512)
+   Renders anti-aliased 3D layered emblem with proper Android
+   adaptive maskable safe-zone scaling.
    ========================================================= */
 
 const zlib = require("zlib");
@@ -34,18 +35,26 @@ function makeChunk(type, data) {
   return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
 }
 
-function generateTalentOSIconPng(size) {
+function distToSegment(px, py, ax, ay, bx, by) {
+  const abx = bx - ax;
+  const aby = by - ay;
+  const apx = px - ax;
+  const apy = py - ay;
+  const abLenSq = abx * abx + aby * aby;
+  const t = abLenSq > 0 ? Math.max(0, Math.min(1, (apx * abx + apy * aby) / abLenSq)) : 0;
+  const cx = ax + t * abx;
+  const cy = ay + t * aby;
+  return Math.hypot(px - cx, py - cy);
+}
+
+function insideDiamond(nx, ny, cy, rx, ry) {
+  return Math.abs(nx) / rx + Math.abs(ny - cy) / ry <= 1.0;
+}
+
+function generateTalentOSIconPng(size, isMaskable) {
   const rowBytes = 1 + size * 3;
   const raw = Buffer.alloc(rowBytes * size);
-
-  const c1 = Math.floor(size * 0.24);
-  const c2 = Math.floor(size * 0.76);
-  const barLeft = Math.floor(size * 0.34);
-  const barRight = Math.floor(size * 0.66);
-  const b1 = Math.floor(size * 0.38);
-  const b2 = Math.floor(size * 0.49);
-  const b3 = Math.floor(size * 0.60);
-  const barThick = Math.max(4, Math.floor(size * 0.045));
+  const scale = isMaskable ? 0.76 : 0.96; // Fits 80% adaptive safe circle cleanly
 
   for (let y = 0; y < size; y++) {
     const rowOffset = y * rowBytes;
@@ -53,26 +62,75 @@ function generateTalentOSIconPng(size) {
 
     for (let x = 0; x < size; x++) {
       const px = rowOffset + 1 + x * 3;
-      let r = 15;
-      let g = 23;
-      let b = 42;
+      const u = x / size;
+      const v = y / size;
 
-      if (x >= c1 && x <= c2 && y >= c1 && y <= c2) {
-        r = 37;
-        g = 99;
-        b = 235;
+      // Rich midnight-slate to deep-indigo vertical & radial gradient
+      const radial = Math.max(0, 1 - Math.hypot(u - 0.5, v - 0.42) * 1.15);
+      let r = Math.round(13 + radial * 18);
+      let g = Math.round(20 + radial * 32);
+      let b = Math.round(38 + radial * 64);
 
-        const inBarX = x >= barLeft && x <= barRight;
-        const inBarY =
-          (y >= b1 && y < b1 + barThick) ||
-          (y >= b2 && y < b2 + barThick) ||
-          (y >= b3 && y < b3 + barThick);
+      // Subtle inner circular glow
+      const distCenter = Math.hypot(u - 0.5, v - 0.5);
+      if (distCenter < 0.38 * scale) {
+        const glow = 1 - distCenter / (0.38 * scale);
+        r = Math.min(255, Math.round(r + glow * 22));
+        g = Math.min(255, Math.round(g + glow * 54));
+        b = Math.min(255, Math.round(b + glow * 135));
+      }
 
-        if (inBarX && inBarY) {
-          r = 255;
-          g = 255;
-          b = 255;
+      // 2x2 Supersampling for smooth anti-aliased 3D TalentOS layers
+      let topCover = 0;
+      let strokeCover = 0;
+      const offsets = [
+        [-0.25, -0.25],
+        [0.25, -0.25],
+        [-0.25, 0.25],
+        [0.25, 0.25],
+      ];
+
+      for (const [ox, oy] of offsets) {
+        const nx = ((x + 0.5 + ox) / size - 0.5) / scale;
+        const ny = ((y + 0.5 + oy) / size - 0.5) / scale;
+
+        // Top diamond plate (filled bright royal blue)
+        if (insideDiamond(nx, ny, -0.13, 0.30, 0.145)) {
+          topCover += 0.25;
         }
+
+        // Crisp white stroke outlines for all 3 stacked layers
+        const strokeHalf = 0.024;
+        const dTop = Math.min(
+          distToSegment(nx, ny, 0, -0.275, 0.30, -0.13),
+          distToSegment(nx, ny, 0.30, -0.13, 0, 0.015),
+          distToSegment(nx, ny, 0, 0.015, -0.30, -0.13),
+          distToSegment(nx, ny, -0.30, -0.13, 0, -0.275)
+        );
+        const dMid = Math.min(
+          distToSegment(nx, ny, -0.30, 0.01, 0, 0.155),
+          distToSegment(nx, ny, 0, 0.155, 0.30, 0.01)
+        );
+        const dBot = Math.min(
+          distToSegment(nx, ny, -0.30, 0.145, 0, 0.29),
+          distToSegment(nx, ny, 0, 0.29, 0.30, 0.145)
+        );
+
+        if (Math.min(dTop, dMid, dBot) <= strokeHalf) {
+          strokeCover += 0.25;
+        }
+      }
+
+      if (topCover > 0) {
+        r = Math.round(r * (1 - topCover) + 37 * topCover);
+        g = Math.round(g * (1 - topCover) + 99 * topCover);
+        b = Math.round(b * (1 - topCover) + 235 * topCover);
+      }
+
+      if (strokeCover > 0) {
+        r = Math.round(r * (1 - strokeCover) + 255 * strokeCover);
+        g = Math.round(g * (1 - strokeCover) + 255 * strokeCover);
+        b = Math.round(b * (1 - strokeCover) + 255 * strokeCover);
       }
 
       raw[px] = r;
@@ -104,7 +162,8 @@ function generateTalentOSIconPng(size) {
 module.exports = function handler(req, res) {
   const requested = Number(req.query?.size);
   const size = requested === 512 ? 512 : 192;
-  const pngBuffer = generateTalentOSIconPng(size);
+  const isMaskable = req.query?.variant === "maskable";
+  const pngBuffer = generateTalentOSIconPng(size, isMaskable);
 
   res.setHeader("Content-Type", "image/png");
   res.setHeader("Cache-Control", "public, max-age=86400");
