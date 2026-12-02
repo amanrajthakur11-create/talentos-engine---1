@@ -1,17 +1,17 @@
 /* =========================================================
-   TalentOS V2.0 — Segment 1: Zero-Trust Client Shell
-   Zero secrets stored in browser. All auth and AI requests
-   delegate to HttpOnly server endpoints (/api/*).
+   TalentOS V2.1 — Public-First + Admin-Authenticated Shell
+   Default route opens Public Live Remote-Fit Audit;
+   ?admin=1 or top-right "Admin" opens Server Passcode Gate.
    ========================================================= */
 
 (function initTalentOSShell() {
   const MAX_BYTES = 10 * 1024 * 1024;
   const params = new URLSearchParams(window.location.search);
-  const isIntakeMode =
-    params.get("intake") === "1" || window.location.hash.toLowerCase() === "#intake";
+  const wantsAdmin =
+    params.get("admin") === "1" || window.location.hash.toLowerCase() === "#admin";
 
   window.TalentOSState = {
-    isIntakeMode,
+    isPublicMode: !wantsAdmin,
     authenticated: false,
     inputMode: "file",
     selectedFile: null,
@@ -45,27 +45,35 @@
   }
 
   /* ---------------------------------------------------------
-     1. Server-Enforced Session Check & Routing
+     1. Router: Public Live Audit vs Admin Workbench
      --------------------------------------------------------- */
   async function bootRouter() {
     const subtitle = document.getElementById("brandSubtitle");
+    const publicTop = document.getElementById("publicTopActions");
     const adminTop = document.getElementById("adminTopActions");
-    const intakeBadge = document.getElementById("intakePrivacyBadge");
     const pinGate = document.getElementById("adminPinGate");
     const adminView = document.getElementById("adminWorkbench");
     const intakeView = document.getElementById("candidateIntakeView");
 
-    if (isIntakeMode) {
-      subtitle.textContent = "Candidate Self-Intake Portal";
-      intakeBadge.classList.remove("hidden");
+    if (!wantsAdmin) {
+      window.TalentOSState.isPublicMode = true;
+      subtitle.textContent = "Global Remote Fit Intelligence";
+      publicTop.classList.remove("hidden");
       intakeView.classList.remove("hidden");
       initCandidateIntakeUI();
+
+      const openAdminBtn = document.getElementById("openAdminBtn");
+      if (openAdminBtn) {
+        openAdminBtn.addEventListener("click", () => {
+          window.location.search = "?admin=1";
+        });
+      }
       return;
     }
 
-    subtitle.textContent = "Engine 01 · Secure Workbench";
+    window.TalentOSState.isPublicMode = false;
+    subtitle.textContent = "Engine 01 · Admin Workbench";
 
-    // Check if an active HttpOnly admin session cookie already exists
     try {
       const res = await fetch("/api/auth", {
         method: "GET",
@@ -82,7 +90,7 @@
         }
       }
     } catch {
-      // /api/auth not deployed yet or unauthenticated; show gate
+      // Fall through to passcode gate
     }
 
     pinGate.classList.remove("hidden");
@@ -95,6 +103,13 @@
     const spinner = document.getElementById("pinSpinner");
     const btnLabel = document.getElementById("pinBtnLabel");
     const errEl = document.getElementById("pinErrorMsg");
+    const backBtn = document.getElementById("backToPublicBtn");
+
+    if (backBtn) {
+      backBtn.addEventListener("click", () => {
+        window.location.href = window.location.pathname;
+      });
+    }
 
     async function handleVerify() {
       hideAlert(errEl);
@@ -119,11 +134,7 @@
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.authenticated) {
           pinInput.value = "";
-          showAlert(
-            errEl,
-            data.error || "Authentication failed. Check your Admin Passcode.",
-            "error"
-          );
+          showAlert(errEl, data.error || "Invalid Admin Passcode.", "error");
           return;
         }
 
@@ -133,11 +144,7 @@
         adminView.classList.remove("hidden");
         initAdminWorkbenchUI();
       } catch {
-        showAlert(
-          errEl,
-          "Server auth endpoint (/api/auth) not deployed yet—complete Segment 3 to activate.",
-          "error"
-        );
+        showAlert(errEl, "Unable to reach authentication server.", "error");
       } finally {
         submitBtn.disabled = false;
         spinner.classList.add("hidden");
@@ -155,7 +162,7 @@
   }
 
   /* ---------------------------------------------------------
-     2. Admin Workbench UI
+     2. Admin Workbench Controller
      --------------------------------------------------------- */
   function initAdminWorkbenchUI() {
     const els = {
@@ -180,13 +187,13 @@
     };
 
     els.copyIntakeLinkBtn.addEventListener("click", async () => {
-      const intakeUrl = `${window.location.origin}${window.location.pathname}?intake=1`;
+      const publicUrl = `${window.location.origin}${window.location.pathname}`;
       if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(intakeUrl);
+        await navigator.clipboard.writeText(publicUrl);
       }
       const orig = els.copyIntakeLinkBtn.textContent;
       els.copyIntakeLinkBtn.textContent = "Link Copied ✓";
-      showAlert(els.statusBanner, `Public Candidate Intake URL copied: ${intakeUrl}`, "success");
+      showAlert(els.statusBanner, `Public Live Audit link copied: ${publicUrl}`, "success");
       setTimeout(() => {
         els.copyIntakeLinkBtn.textContent = orig;
       }, 2000);
@@ -199,7 +206,7 @@
         credentials: "same-origin",
         body: JSON.stringify({ action: "logout" }),
       }).catch(() => {});
-      window.location.reload();
+      window.location.href = window.location.pathname;
     });
 
     function updateAnalyzeReadiness() {
@@ -287,7 +294,7 @@
   }
 
   /* ---------------------------------------------------------
-     3. Candidate Self-Intake Portal UI (?intake=1)
+     3. Public Real-Time Audit & Intake UI
      --------------------------------------------------------- */
   function initCandidateIntakeUI() {
     const els = {
