@@ -4,7 +4,7 @@
     "target": {
       "namespace": "android_app",
       "package_name": "com.talentos.app",
-      "sha256_cert_fingerprints": ["6C:9F:30:FA:30:3F:F0:EB:C3:6C:16:54:5A:A3:E1:BC:BB:EA:13:D4:C2:E0:D4:C1:42:29:EF:00:FD:C1:A2:70"]
+      "sha256_cert_fingerprints": ["76:39:63:73:DC:79:EE:A5:8A:B2:DC:37:3D:8E:55:4E:CE:B5:C3:C9:7B:11:8D:4C:C1:F2:25:EF:FA:F7:49:FE"]
     }
   }
 ]
