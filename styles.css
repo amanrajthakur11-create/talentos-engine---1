@@ -1291,3 +1291,18 @@ body {
     transform: rotate(360deg);
   }
 }
+/* CSP-Compliant Score Gauge Width & Color Classes */
+.fill-high { background: #10b981; }
+.fill-mid  { background: #f59e0b; }
+.fill-low  { background: #ef4444; }
+.score-w-1  { width: 10%; }
+.score-w-2  { width: 20%; }
+.score-w-3  { width: 30%; }
+.score-w-4  { width: 40%; }
+.score-w-5  { width: 50%; }
+.score-w-6  { width: 60%; }
+.score-w-7  { width: 70%; }
+.score-w-8  { width: 80%; }
+.score-w-9  { width: 90%; }
+.score-w-10 { width: 100%; }
+.ats-warn-list { margin-top: 4px; color: #991b1b; }
