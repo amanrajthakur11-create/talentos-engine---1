@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>TalentOS — Engine 1: Resume Intelligence</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Navigation / Brand Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2L2 7l10 5 10-5-10-5z"/>
+            <path d="M2 17l10 5 10-5"/>
+            <path d="M2 12l10 5 10-5"/>
+          </svg>
+        </div>
+        <div>
+          <span class="brand-name">TalentOS</span>
+          <span class="brand-tag">Engine 01 · Resume Intelligence</span>
+        </div>
+      </div>
+      <div class="privacy-pill" title="Resumes are parsed directly in your browser. Zero server storage.">
+        <span class="pulse-dot" aria-hidden="true"></span>
+        <span>Local-First</span>
+      </div>
+    </header>
+
+    <main class="main-container">
+      <!-- Intro Header -->
+      <section class="hero-block">
+        <h1>Candidate Resume Audit</h1>
+        <p>Extract verified experience, expose hidden gaps, and benchmark global remote readiness in seconds.</p>
+      </section>
+
+      <!-- Step 1: API Key Vault -->
+      <section class="card" aria-labelledby="vaultHeading">
+        <div class="card-header">
+          <div class="step-title">
+            <span class="step-badge">01</span>
+            <h2 id="vaultHeading">Gemini API Key Vault</h2>
+          </div>
+          <span id="keyStatusBadge" class="status-pill status-neutral">Not Set</span>
+        </div>
+
+        <p class="card-hint">Stored locally in your browser only. Never transmitted to any third-party backend.</p>
+
+        <div class="input-group">
+          <input
+            type="password"
+            id="apiKeyInput"
+            class="text-input"
+            placeholder="Paste Gemini API key (AIza...)"
+            autocomplete="off"
+            spellcheck="false"
+            aria-label="Gemini API Key"
+          />
+          <button type="button" id="toggleKeyBtn" class="icon-btn" aria-label="Show or hide API key" title="Show/Hide Key">
+            <svg id="eyeIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+              <circle cx="12" cy="12" r="3"/>
+            </svg>
+          </button>
+        </div>
+
+        <div class="vault-actions">
+          <button type="button" id="saveKeyBtn" class="btn-secondary btn-sm">Save Key</button>
+          <button type="button" id="clearKeyBtn" class="btn-ghost btn-sm hidden">Clear Key</button>
+          <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="helper-link">
+            Get free key ↗
+          </a>
+        </div>
+      </section>
+
+      <!-- Step 2: Candidate Resume Upload -->
+      <section class="card" aria-labelledby="uploadHeading">
+        <div class="card-header">
+          <div class="step-title">
+            <span class="step-badge">02</span>
+            <h2 id="uploadHeading">Candidate Document</h2>
+          </div>
+          <span class="format-tag">PDF · DOCX · Max 10MB</span>
+        </div>
+
+        <!-- Drop / Tap Zone -->
+        <label for="resumeFileInput" id="dropZone" class="upload-zone" tabindex="0">
+          <input
+            type="file"
+            id="resumeFileInput"
+            class="sr-only"
+            accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+          />
+          <div class="upload-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="17 8 12 3 7 8"/>
+              <line x1="12" y1="3" x2="12" y2="15"/>
+            </svg>
+          </div>
+          <span class="upload-primary">Tap to select candidate resume</span>
+          <span class="upload-secondary">Text-based PDF or Microsoft Word (.docx)</span>
+        </label>
+
+        <!-- Selected File Card (Hidden until file chosen) -->
+        <div id="filePreviewCard" class="file-card hidden" role="region" aria-label="Selected file">
+          <div class="file-info">
+            <div id="fileTypeBadge" class="file-ext">PDF</div>
+            <div class="file-text">
+              <div id="fileName" class="file-name">candidate_resume.pdf</div>
+              <div id="fileMeta" class="file-meta">240 KB · Ready for extraction</div>
+            </div>
+          </div>
+          <button type="button" id="removeFileBtn" class="icon-btn danger-hover" aria-label="Remove selected file" title="Remove file">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18"/>
+              <line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>
+        </div>
+
+        <!-- Inline Alert Banner -->
+        <div id="statusBanner" class="alert-banner hidden" role="alert" aria-live="polite"></div>
+
+        <!-- Primary Action Button -->
+        <button type="button" id="analyzeBtn" class="btn-primary" disabled>
+          <span id="btnSpinner" class="spinner hidden" aria-hidden="true"></span>
+          <span id="btnLabel">Run Epistemic Resume Audit</span>
+        </button>
+
+        <!-- 3-Stage Live Execution Pipeline -->
+        <div id="pipelineSteps" class="pipeline hidden" aria-label="Processing stages">
+          <div class="pipe-step" data-step="extract">
+            <span class="pipe-dot"></span>
+            <span>1. Text & Table Extraction</span>
+          </div>
+          <div class="pipe-step" data-step="audit">
+            <span class="pipe-dot"></span>
+            <span>2. 5-Tag Epistemic Verification</span>
+          </div>
+          <div class="pipe-step" data-step="render">
+            <span class="pipe-dot"></span>
+            <span>3. Intelligence Report Build</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Step 3: Intelligence Report Output Container (Populated by Segments 2-4) -->
+      <section id="reportSection" class="report-wrapper hidden" aria-live="polite">
+        <div class="report-toolbar">
+          <h2>Intelligence Briefing</h2>
+          <div class="export-actions">
+            <button type="button" id="copyQuestionsBtn" class="btn-secondary btn-sm">Copy Gap Qs</button>
+            <button type="button" id="downloadMdBtn" class="btn-secondary btn-sm">.MD</button>
+            <button type="button" id="downloadJsonBtn" class="btn-secondary btn-sm">.JSON</button>
+          </div>
+        </div>
+
+        <div id="reportContent" class="report-body"></div>
+
+        <details id="rawTextDrawer" class="raw-drawer">
+          <summary>Inspect Raw ATS Extracted Text</summary>
+          <pre id="rawTextContent"></pre>
+        </details>
+      </section>
+    </main>
+  </div>
+
+  <!-- Segment 1 UI Controller (API Vault + File Pre-Flight Validation) -->
+  <script>
+    (function initSegmentOneShell() {
+      const STORAGE_KEY = "talentos_gemini_api_key";
+      const MAX_BYTES = 10 * 1024 * 1024; // 10 MB
+
+      const els = {
+        apiKeyInput: document.getElementById("apiKeyInput"),
+        toggleKeyBtn: document.getElementById("toggleKeyBtn"),
+        saveKeyBtn: document.getElementById("saveKeyBtn"),
+        clearKeyBtn: document.getElementById("clearKeyBtn"),
+        keyStatusBadge: document.getElementById("keyStatusBadge"),
+        dropZone: document.getElementById("dropZone"),
+        fileInput: document.getElementById("resumeFileInput"),
+        filePreviewCard: document.getElementById("filePreviewCard"),
+        fileTypeBadge: document.getElementById("fileTypeBadge"),
+        fileName: document.getElementById("fileName"),
+        fileMeta: document.getElementById("fileMeta"),
+        removeFileBtn: document.getElementById("removeFileBtn"),
+        statusBanner: document.getElementById("statusBanner"),
+        analyzeBtn: document.getElementById("analyzeBtn"),
+        btnLabel: document.getElementById("btnLabel"),
+      };
+
+      window.TalentOSState = {
+        apiKey: "",
+        selectedFile: null,
+        extractedText: "",
+        auditReport: null,
+      };
+
+      function showBanner(message, type = "info") {
+        els.statusBanner.textContent = message;
+        els.statusBanner.className = `alert-banner alert-${type}`;
+      }
+
+      function hideBanner() {
+        els.statusBanner.className = "alert-banner hidden";
+        els.statusBanner.textContent = "";
+      }
+
+      function updateActionReadiness() {
+        const hasKey = window.TalentOSState.apiKey.trim().length > 10;
+        const hasFile = Boolean(window.TalentOSState.selectedFile);
+        els.analyzeBtn.disabled = !(hasKey && hasFile);
+      }
+
+      function syncKeyUI(key) {
+        window.TalentOSState.apiKey = key;
+        if (key && key.trim().length > 10) {
+          els.keyStatusBadge.textContent = "Saved Locally";
+          els.keyStatusBadge.className = "status-pill status-ok";
+          els.clearKeyBtn.classList.remove("hidden");
+        } else {
+          els.keyStatusBadge.textContent = "Not Set";
+          els.keyStatusBadge.className = "status-pill status-neutral";
+          els.clearKeyBtn.classList.add("hidden");
+        }
+        updateActionReadiness();
+      }
+
+      // Restore saved API key on load
+      const savedKey = localStorage.getItem(STORAGE_KEY) || "";
+      if (savedKey) {
+        els.apiKeyInput.value = savedKey;
+        syncKeyUI(savedKey);
+      }
+
+      els.apiKeyInput.addEventListener("input", (e) => {
+        syncKeyUI(e.target.value);
+      });
+
+      els.saveKeyBtn.addEventListener("click", () => {
+        const val = els.apiKeyInput.value.trim();
+        if (val.length < 15) {
+          showBanner("Enter a valid Gemini API key before saving.", "error");
+          return;
+        }
+        localStorage.setItem(STORAGE_KEY, val);
+        syncKeyUI(val);
+        showBanner("API key saved securely in your browser.", "success");
+      });
+
+      els.clearKeyBtn.addEventListener("click", () => {
+        localStorage.removeItem(STORAGE_KEY);
+        els.apiKeyInput.value = "";
+        syncKeyUI("");
+        showBanner("Saved API key removed from this browser.", "info");
+      });
+
+      els.toggleKeyBtn.addEventListener("click", () => {
+        const isPassword = els.apiKeyInput.type === "password";
+        els.apiKeyInput.type = isPassword ? "text" : "password";
+      });
+
+      function formatBytes(bytes) {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+        return (bytes / (1024 * 1024)).toFixed(2) + " MB";
+      }
+
+      function handleFileSelection(file) {
+        hideBanner();
+        if (!file) return;
+
+        const nameLower = file.name.toLowerCase();
+        const isPdf = nameLower.endsWith(".pdf");
+        const isDocx = nameLower.endsWith(".docx");
+
+        if (!isPdf && !isDocx) {
+          showBanner("Unsupported format. Upload a .pdf or .docx resume only.", "error");
+          els.fileInput.value = "";
+          return;
+        }
+
+        if (file.size > MAX_BYTES) {
+          showBanner("File exceeds 10 MB limit. Upload a lighter resume file.", "error");
+          els.fileInput.value = "";
+          return;
+        }
+
+        window.TalentOSState.selectedFile = file;
+        els.fileTypeBadge.textContent = isPdf ? "PDF" : "DOCX";
+        els.fileTypeBadge.className = `file-ext ${isPdf ? "ext-pdf" : "ext-docx"}`;
+        els.fileName.textContent = file.name;
+        els.fileMeta.textContent = `${formatBytes(file.size)} · Verified & ready`;
+
+        els.dropZone.classList.add("hidden");
+        els.filePreviewCard.classList.remove("hidden");
+        updateActionReadiness();
+      }
+
+      els.fileInput.addEventListener("change", (e) => {
+        handleFileSelection(e.target.files[0]);
+      });
+
+      // Drag-and-drop support for desktop browsers
+      ["dragenter", "dragover"].forEach((evt) => {
+        els.dropZone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          els.dropZone.classList.add("drag-active");
+        });
+      });
+
+      ["dragleave", "drop"].forEach((evt) => {
+        els.dropZone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          els.dropZone.classList.remove("drag-active");
+        });
+      });
+
+      els.dropZone.addEventListener("drop", (e) => {
+        const file = e.dataTransfer?.files?.[0];
+        handleFileSelection(file);
+      });
+
+      els.removeFileBtn.addEventListener("click", () => {
+        window.TalentOSState.selectedFile = null;
+        els.fileInput.value = "";
+        els.filePreviewCard.classList.add("hidden");
+        els.dropZone.classList.remove("hidden");
+        hideBanner();
+        updateActionReadiness();
+      });
+
+      // Placeholder handler until Segment 2-5 modules attach
+      els.analyzeBtn.addEventListener("click", () => {
+        if (typeof window.runTalentOSPipeline === "function") {
+          window.runTalentOSPipeline();
+        } else {
+          showBanner(
+            "Segment 1 UI Shell verified! Key & file are ready—proceed to Segment 2 to attach the Document Extractor.",
+            "info"
+          );
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
