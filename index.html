@@ -21,208 +21,41 @@
         </div>
         <div>
           <span class="brand-name">TalentOS</span>
-          <span id="brandSubtitle" class="brand-tag">Engine 01 · Secure Workbench</span>
+          <span id="brandSubtitle" class="brand-tag">Global Remote Fit Intelligence</span>
         </div>
       </div>
 
-      <div id="adminTopActions" class="top-actions hidden">
-        <button type="button" id="copyIntakeLinkBtn" class="pill-btn" title="Copy public candidate intake link">
-          Share Intake
-        </button>
-        <button type="button" id="lockAppBtn" class="pill-btn pill-muted" title="End authenticated session">
-          Sign Out
+      <!-- Public Mode Top Actions -->
+      <div id="publicTopActions" class="top-actions hidden">
+        <span class="privacy-pill">
+          <span class="pulse-dot" aria-hidden="true"></span>
+          <span>Live AI Audit</span>
+        </span>
+        <button type="button" id="openAdminBtn" class="pill-btn pill-muted" title="Admin Workbench">
+          Admin
         </button>
       </div>
 
-      <div id="intakePrivacyBadge" class="privacy-pill hidden">
-        <span class="pulse-dot" aria-hidden="true"></span>
-        <span>TLS Encrypted</span>
+      <!-- Admin Mode Top Actions -->
+      <div id="adminTopActions" class="top-actions hidden">
+        <button type="button" id="copyIntakeLinkBtn" class="pill-btn" title="Copy public app link">
+          Share App
+        </button>
+        <button type="button" id="lockAppBtn" class="pill-btn pill-muted" title="Sign out of Admin">
+          Exit Admin
+        </button>
       </div>
     </header>
 
     <!-- =========================================================
-         VIEW A: SERVER-VERIFIED ADMIN AUTH GATE
-         ========================================================= -->
-    <main id="adminPinGate" class="main-container hidden">
-      <section class="card pin-card" aria-labelledby="pinGateTitle">
-        <div class="pin-icon" aria-hidden="true">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
-            <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
-          </svg>
-        </div>
-        <h1 id="pinGateTitle" class="pin-title">Admin Authentication</h1>
-        <p class="pin-desc">Enter your Admin Passcode to unlock the server-verified workbench.</p>
-
-        <div class="pin-fields">
-          <input
-            type="password"
-            id="adminPinInput"
-            class="pin-input"
-            placeholder="••••••"
-            autocomplete="current-password"
-            aria-label="Admin Passcode"
-          />
-        </div>
-
-        <div id="pinErrorMsg" class="alert-banner alert-error hidden" role="alert"></div>
-
-        <button type="button" id="pinSubmitBtn" class="btn-primary">
-          <span id="pinSpinner" class="spinner hidden" aria-hidden="true"></span>
-          <span id="pinBtnLabel">Verify &amp; Unlock</span>
-        </button>
-
-        <div class="pin-footer">
-          <a href="?intake=1" class="helper-link">Open Public Candidate Intake Portal →</a>
-        </div>
-      </section>
-    </main>
-
-    <!-- =========================================================
-         VIEW B: AUTHENTICATED ADMIN WORKBENCH
-         ========================================================= -->
-    <main id="adminWorkbench" class="main-container hidden">
-      <section class="hero-block">
-        <h1>Candidate Resume Audit</h1>
-        <p>Zero-leak server-proxied AI intelligence, vision PDF scrubbing, and encrypted cloud vault.</p>
-      </section>
-
-      <!-- Server Security Status Card -->
-      <section class="card status-strip-card" aria-label="Security telemetry">
-        <div class="card-header">
-          <div class="step-title">
-            <span class="step-badge">01</span>
-            <h2>Server Vault &amp; AI Gateway</h2>
-          </div>
-          <span id="serverStatusBadge" class="status-pill status-ok">Server-Secured</span>
-        </div>
-        <p class="card-hint">API keys and database credentials are isolated inside Vercel encrypted environment variables—zero exposure in browser source.</p>
-      </section>
-
-      <!-- Candidate Resume Input -->
-      <section class="card" aria-labelledby="uploadHeading">
-        <div class="card-header">
-          <div class="step-title">
-            <span class="step-badge">02</span>
-            <h2 id="uploadHeading">Candidate Resume Input</h2>
-          </div>
-          <span class="format-tag">PDF · Vision · DOCX · Text</span>
-        </div>
-
-        <div class="segmented-tabs" role="tablist">
-          <button type="button" id="tabFileBtn" class="seg-tab active" role="tab" aria-selected="true">
-            Upload File (.pdf / .docx)
-          </button>
-          <button type="button" id="tabTextBtn" class="seg-tab" role="tab" aria-selected="false">
-            Paste Resume Text
-          </button>
-        </div>
-
-        <!-- Tab 1: File Upload -->
-        <div id="fileInputPanel">
-          <label for="resumeFileInput" id="dropZone" class="upload-zone" tabindex="0">
-            <input
-              type="file"
-              id="resumeFileInput"
-              class="sr-only"
-              accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-            />
-            <div class="upload-icon" aria-hidden="true">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                <polyline points="17 8 12 3 7 8"/>
-                <line x1="12" y1="3" x2="12" y2="15"/>
-              </svg>
-            </div>
-            <span class="upload-primary">Tap to select candidate resume</span>
-            <span class="upload-secondary">Supports text PDFs, Canva/scanned PDFs &amp; DOCX (Max 10 MB)</span>
-          </label>
-
-          <div id="filePreviewCard" class="file-card hidden" role="region" aria-label="Selected file">
-            <div class="file-info">
-              <div id="fileTypeBadge" class="file-ext">PDF</div>
-              <div class="file-text">
-                <div id="fileName" class="file-name">candidate_resume.pdf</div>
-                <div id="fileMeta" class="file-meta">Ready</div>
-              </div>
-            </div>
-            <button type="button" id="removeFileBtn" class="icon-btn danger-hover" aria-label="Remove file">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="18" y1="6" x2="6" y2="18"/>
-                <line x1="6" y1="6" x2="18" y2="18"/>
-              </svg>
-            </button>
-          </div>
-        </div>
-
-        <!-- Tab 2: Paste Raw Resume Text -->
-        <div id="textInputPanel" class="hidden">
-          <textarea
-            id="pastedResumeInput"
-            class="resume-textarea"
-            placeholder="Paste raw resume text copied from WhatsApp, LinkedIn, or email (minimum 120 characters)..."
-            aria-label="Paste resume text"
-          ></textarea>
-          <div class="textarea-meta">
-            <span id="pastedWordCount">0 words</span>
-            <button type="button" id="clearPasteBtn" class="btn-link">Clear text</button>
-          </div>
-        </div>
-
-        <div id="statusBanner" class="alert-banner hidden" role="alert" aria-live="polite"></div>
-
-        <button type="button" id="analyzeBtn" class="btn-primary" disabled>
-          <span id="btnSpinner" class="spinner hidden" aria-hidden="true"></span>
-          <span id="btnLabel">Run Epistemic Resume Audit</span>
-        </button>
-
-        <div id="pipelineSteps" class="pipeline hidden" aria-label="Processing stages">
-          <div class="pipe-step" data-step="extract">
-            <span class="pipe-dot"></span>
-            <span>1. Document / Vision Extraction</span>
-          </div>
-          <div class="pipe-step" data-step="audit">
-            <span class="pipe-dot"></span>
-            <span>2. 5-Tag Forensic Scrubbing</span>
-          </div>
-          <div class="pipe-step" data-step="render">
-            <span class="pipe-dot"></span>
-            <span>3. Executive Briefing &amp; Vault Sync</span>
-          </div>
-        </div>
-      </section>
-
-      <!-- Cloud Vault & Pending Intake Queue Mount Point -->
-      <div id="vaultMountPoint"></div>
-
-      <!-- Intelligence Briefing Output -->
-      <section id="reportSection" class="report-wrapper hidden" aria-live="polite">
-        <div class="report-toolbar">
-          <h2>Intelligence Briefing</h2>
-          <div class="export-actions">
-            <button type="button" id="copyQuestionsBtn" class="btn-secondary">Copy Gap Qs</button>
-            <button type="button" id="downloadMdBtn" class="btn-secondary">.MD</button>
-            <button type="button" id="downloadJsonBtn" class="btn-secondary">.JSON</button>
-          </div>
-        </div>
-
-        <div id="reportContent" class="report-body"></div>
-
-        <details id="rawTextDrawer" class="raw-drawer">
-          <summary>Inspect Raw ATS Extracted Text</summary>
-          <pre id="rawTextContent"></pre>
-        </details>
-      </section>
-    </main>
-
-    <!-- =========================================================
-         VIEW C: PUBLIC CANDIDATE SELF-INTAKE PORTAL (?intake=1)
-         Write-only submission. Zero secrets or read access.
+         VIEW A: PUBLIC REAL-TIME REMOTE-FIT AUDIT & INTAKE (DEFAULT)
+         Available to everyone; generates instant compatibility report
+         and syncs profile securely to Admin Cloud Vault.
          ========================================================= -->
     <main id="candidateIntakeView" class="main-container hidden">
       <section class="hero-block">
-        <h1>Global Remote Profile Intake</h1>
-        <p>Submit your resume and remote availability preferences below to calibrate your Master Profile for international opportunities.</p>
+        <h1>Global Remote Readiness Audit</h1>
+        <p>Upload your resume and remote preferences to get your instant Remote-Fit Compatibility Report and benchmark your global readiness.</p>
       </section>
 
       <!-- Step 1: Candidate Resume -->
@@ -232,7 +65,7 @@
             <span class="step-badge">01</span>
             <h2 id="intakeDocHeading">Your Resume</h2>
           </div>
-          <span class="format-tag">PDF · DOCX · Text</span>
+          <span class="format-tag">PDF · Vision · DOCX · Text</span>
         </div>
 
         <div class="segmented-tabs" role="tablist">
@@ -260,7 +93,7 @@
               </svg>
             </div>
             <span class="upload-primary">Tap to upload your latest resume</span>
-            <span class="upload-secondary">PDF or Microsoft Word (.docx) up to 10 MB</span>
+            <span class="upload-secondary">Supports text PDFs, Canva PDFs &amp; Word (.docx) up to 10 MB</span>
           </label>
 
           <div id="intakeFilePreview" class="file-card hidden">
@@ -354,11 +187,10 @@
             ></textarea>
           </label>
 
-          <!-- Explicit DPDP Privacy Consent -->
           <label class="consent-row">
             <input type="checkbox" id="intakeConsentCheck" class="consent-checkbox" />
             <span class="consent-text">
-              I explicitly consent to the processing and storage of my resume and career details solely for remote job matching and interview representation. I may request deletion at any time.
+              I consent to the AI analysis and secure storage of my resume and career details for remote readiness benchmarking and global job matching.
             </span>
           </label>
         </div>
@@ -367,15 +199,176 @@
 
         <button type="button" id="intakeSubmitBtn" class="btn-primary">
           <span id="intakeSpinner" class="spinner hidden" aria-hidden="true"></span>
-          <span id="intakeBtnLabel">Submit Profile Securely</span>
+          <span id="intakeBtnLabel">Run Live Remote-Fit Audit</span>
         </button>
-
-        <div id="intakeSuccessCard" class="ats-ok-box hidden"></div>
       </section>
     </main>
+
+    <!-- =========================================================
+         VIEW B: SERVER-VERIFIED ADMIN AUTH GATE (?admin=1)
+         ========================================================= -->
+    <main id="adminPinGate" class="main-container hidden">
+      <section class="card pin-card" aria-labelledby="pinGateTitle">
+        <div class="pin-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+          </svg>
+        </div>
+        <h1 id="pinGateTitle" class="pin-title">Admin Authentication</h1>
+        <p class="pin-desc">Enter your Admin Passcode to access your candidate cloud vault and calibration workbench.</p>
+
+        <div class="pin-fields">
+          <input
+            type="password"
+            id="adminPinInput"
+            class="pin-input"
+            placeholder="••••••"
+            autocomplete="current-password"
+            aria-label="Admin Passcode"
+          />
+        </div>
+
+        <div id="pinErrorMsg" class="alert-banner alert-error hidden" role="alert"></div>
+
+        <button type="button" id="pinSubmitBtn" class="btn-primary">
+          <span id="pinSpinner" class="spinner hidden" aria-hidden="true"></span>
+          <span id="pinBtnLabel">Verify &amp; Unlock</span>
+        </button>
+
+        <div class="pin-footer">
+          <button type="button" id="backToPublicBtn" class="btn-link">← Back to Public Remote Audit</button>
+        </div>
+      </section>
+    </main>
+
+    <!-- =========================================================
+         VIEW C: AUTHENTICATED ADMIN WORKBENCH
+         ========================================================= -->
+    <main id="adminWorkbench" class="main-container hidden">
+      <section class="hero-block">
+        <h1>Admin Intelligence Workbench</h1>
+        <p>Review incoming candidate audits, calibrate Master Profiles, and export client-ready briefs.</p>
+      </section>
+
+      <!-- Cloud Vault & Incoming Candidate Submissions -->
+      <div id="vaultMountPoint"></div>
+
+      <!-- Direct Admin Resume Audit Tool -->
+      <section class="card" aria-labelledby="uploadHeading">
+        <div class="card-header">
+          <div class="step-title">
+            <span class="step-badge">DIRECT</span>
+            <h2 id="uploadHeading">Direct Admin Resume Audit</h2>
+          </div>
+          <span class="format-tag">PDF · Vision · DOCX · Text</span>
+        </div>
+
+        <div class="segmented-tabs" role="tablist">
+          <button type="button" id="tabFileBtn" class="seg-tab active" role="tab" aria-selected="true">
+            Upload File (.pdf / .docx)
+          </button>
+          <button type="button" id="tabTextBtn" class="seg-tab" role="tab" aria-selected="false">
+            Paste Resume Text
+          </button>
+        </div>
+
+        <div id="fileInputPanel">
+          <label for="resumeFileInput" id="dropZone" class="upload-zone" tabindex="0">
+            <input
+              type="file"
+              id="resumeFileInput"
+              class="sr-only"
+              accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            />
+            <div class="upload-icon" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="17 8 12 3 7 8"/>
+                <line x1="12" y1="3" x2="12" y2="15"/>
+              </svg>
+            </div>
+            <span class="upload-primary">Tap to select candidate resume</span>
+            <span class="upload-secondary">Supports text PDFs, Canva/scanned PDFs &amp; DOCX (Max 10 MB)</span>
+          </label>
+
+          <div id="filePreviewCard" class="file-card hidden" role="region" aria-label="Selected file">
+            <div class="file-info">
+              <div id="fileTypeBadge" class="file-ext">PDF</div>
+              <div class="file-text">
+                <div id="fileName" class="file-name">candidate_resume.pdf</div>
+                <div id="fileMeta" class="file-meta">Ready</div>
+              </div>
+            </div>
+            <button type="button" id="removeFileBtn" class="icon-btn danger-hover" aria-label="Remove file">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="18" y1="6" x2="6" y2="18"/>
+                <line x1="6" y1="6" x2="18" y2="18"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div id="textInputPanel" class="hidden">
+          <textarea
+            id="pastedResumeInput"
+            class="resume-textarea"
+            placeholder="Paste raw resume text copied from WhatsApp, LinkedIn, or email..."
+            aria-label="Paste resume text"
+          ></textarea>
+          <div class="textarea-meta">
+            <span id="pastedWordCount">0 words</span>
+            <button type="button" id="clearPasteBtn" class="btn-link">Clear text</button>
+          </div>
+        </div>
+
+        <div id="statusBanner" class="alert-banner hidden" role="alert" aria-live="polite"></div>
+
+        <button type="button" id="analyzeBtn" class="btn-primary" disabled>
+          <span id="btnSpinner" class="spinner hidden" aria-hidden="true"></span>
+          <span id="btnLabel">Run Epistemic Resume Audit</span>
+        </button>
+
+        <div id="pipelineSteps" class="pipeline hidden" aria-label="Processing stages">
+          <div class="pipe-step" data-step="extract">
+            <span class="pipe-dot"></span>
+            <span>1. Document / Vision Extraction</span>
+          </div>
+          <div class="pipe-step" data-step="audit">
+            <span class="pipe-dot"></span>
+            <span>2. 5-Tag Forensic Scrubbing</span>
+          </div>
+          <div class="pipe-step" data-step="render">
+            <span class="pipe-dot"></span>
+            <span>3. Executive Briefing &amp; Vault Sync</span>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- =========================================================
+         SHARED INTELLIGENCE BRIEFING OUTPUT (PUBLIC + ADMIN)
+         ========================================================= -->
+    <section id="reportSection" class="report-wrapper shared-report-wrap hidden" aria-live="polite">
+      <div class="report-toolbar">
+        <h2>Remote-Fit Compatibility Report</h2>
+        <div class="export-actions">
+          <button type="button" id="copyQuestionsBtn" class="btn-secondary">Copy Gap Qs</button>
+          <button type="button" id="downloadMdBtn" class="btn-secondary">.MD</button>
+          <button type="button" id="downloadJsonBtn" class="btn-secondary">.JSON</button>
+        </div>
+      </div>
+
+      <div id="reportContent" class="report-body"></div>
+
+      <details id="rawTextDrawer" class="raw-drawer">
+        <summary>Inspect Raw ATS Extracted Text</summary>
+        <pre id="rawTextContent"></pre>
+      </details>
+    </section>
   </div>
 
-  <!-- External Modular Scripts (Strict CSP Compliant — Zero Inline JS) -->
+  <!-- External Modular Scripts (Strict CSP Compliant) -->
   <script src="shell.js"></script>
   <script src="extractor.js"></script>
   <script src="ai-engine.js"></script>
