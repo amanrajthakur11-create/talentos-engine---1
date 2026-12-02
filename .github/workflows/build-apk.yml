@@ -34,7 +34,6 @@ jobs:
           mkdir -p twa-app/app/src/main/res/values
           mkdir -p twa-app/app/src/main/res/xml
 
-          # Place icons in nodpi/xxxhdpi so high-DPI screens never scale bitmaps up in RAM
           curl -fsSL "https://talentos-engine-1.vercel.app/api/icon?size=512" -o twa-app/app/src/main/res/drawable-nodpi/splash.png
           curl -fsSL "https://talentos-engine-1.vercel.app/api/icon?size=512&variant=maskable" -o twa-app/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
 
@@ -82,8 +81,8 @@ jobs:
                   applicationId "com.talentos.app"
                   minSdk 21
                   targetSdk 35
-                  versionCode 2
-                  versionName "1.0.1"
+                  versionCode 3
+                  versionName "1.0.2"
               }
 
               buildTypes {
@@ -123,6 +122,8 @@ jobs:
           cat <<'EOF' > twa-app/app/src/main/res/xml/filepaths.xml
           <?xml version="1.0" encoding="utf-8"?>
           <paths>
+              <files-path name="twa_splash" path="twa_splash/" />
+              <files-path name="files" path="." />
               <cache-path name="shared_files" path="." />
           </paths>
           EOF
@@ -207,7 +208,7 @@ jobs:
           </manifest>
           EOF
 
-      - name: Build & Sign TalentOS v1.0.1 Release APK
+      - name: Build & Sign TalentOS v1.0.2 Release APK
         working-directory: twa-app
         run: |
           gradle assembleRelease --no-daemon
@@ -230,10 +231,10 @@ jobs:
             --ks-key-alias talentos \
             --ks-pass pass:talentos2026 \
             --key-pass pass:talentos2026 \
-            --out release-output/TalentOS-v1.0.1.apk \
+            --out release-output/TalentOS-v1.0.2.apk \
             app-release-aligned.apk
 
-          "$BUILD_TOOLS/apksigner" verify --verbose release-output/TalentOS-v1.0.1.apk
+          "$BUILD_TOOLS/apksigner" verify --verbose release-output/TalentOS-v1.0.2.apk
 
           SHA256=$(keytool -list -v -keystore release-output/android.keystore -alias talentos -storepass talentos2026 | grep "SHA256:" | awk '{print $2}')
           cat <<EOF > release-output/assetlinks.json
@@ -261,5 +262,5 @@ jobs:
       - name: Upload Downloadable APK Package
         uses: actions/upload-artifact@v4
         with:
-          name: TalentOS-Android-Package-v1.0.1
+          name: TalentOS-Android-Package-v1.0.2
           path: twa-app/release-output/*
