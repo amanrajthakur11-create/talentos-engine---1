@@ -57,6 +57,7 @@
 
     if (!wantsAdmin) {
       window.TalentOSState.isPublicMode = true;
+       document.body.classList.add("public-mode");
       subtitle.textContent = "Global Remote Fit Intelligence";
       publicTop.classList.remove("hidden");
       intakeView.classList.remove("hidden");
