@@ -1,5 +1,5 @@
 /* =========================================================
-   TalentOS Mobile App Icon Generator (/api/icon?size=192|512)
+   TalentOS App Icon Generator (/api/icon?size=192|512)
    Generates valid PNG app icons with zero external packages.
    ========================================================= */
 
@@ -49,23 +49,19 @@ function generateTalentOSIconPng(size) {
 
   for (let y = 0; y < size; y++) {
     const rowOffset = y * rowBytes;
-    raw[rowOffset] = 0; // Filter type 0
+    raw[rowOffset] = 0;
 
     for (let x = 0; x < size; x++) {
       const px = rowOffset + 1 + x * 3;
-
-      // Default dark slate background (#0f172a)
       let r = 15;
       let g = 23;
       let b = 42;
 
-      // Inner blue badge (#2563eb)
       if (x >= c1 && x <= c2 && y >= c1 && y <= c2) {
         r = 37;
         g = 99;
         b = 235;
 
-        // Three crisp white TalentOS bars (#ffffff)
         const inBarX = x >= barLeft && x <= barRight;
         const inBarY =
           (y >= b1 && y < b1 + barThick) ||
@@ -88,8 +84,8 @@ function generateTalentOSIconPng(size) {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(size, 0);
   ihdr.writeUInt32BE(size, 4);
-  ihdr[8] = 8; // 8-bit depth
-  ihdr[9] = 2; // RGB color
+  ihdr[8] = 8;
+  ihdr[9] = 2;
   ihdr[10] = 0;
   ihdr[11] = 0;
   ihdr[12] = 0;
