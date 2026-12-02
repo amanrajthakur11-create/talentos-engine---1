@@ -27,15 +27,16 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" >/dev/null
 
-      - name: Scaffold Native TWA Android Project
+      - name: Scaffold Crash-Free TWA Android Project
         run: |
-          mkdir -p twa-app/app/src/main/res/drawable
+          mkdir -p twa-app/app/src/main/res/drawable-nodpi
+          mkdir -p twa-app/app/src/main/res/mipmap-xxxhdpi
           mkdir -p twa-app/app/src/main/res/values
           mkdir -p twa-app/app/src/main/res/xml
 
-          # Download 512x512 TalentOS PNG icon for launcher & splash screen
-          curl -fsSL "https://talentos-engine-1.vercel.app/api/icon?size=512" -o twa-app/app/src/main/res/drawable/ic_launcher.png
-          cp twa-app/app/src/main/res/drawable/ic_launcher.png twa-app/app/src/main/res/drawable/splash.png
+          # Place icons in nodpi/xxxhdpi so high-DPI screens never scale bitmaps up in RAM
+          curl -fsSL "https://talentos-engine-1.vercel.app/api/icon?size=512" -o twa-app/app/src/main/res/drawable-nodpi/splash.png
+          curl -fsSL "https://talentos-engine-1.vercel.app/api/icon?size=512&variant=maskable" -o twa-app/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
 
           cat <<'EOF' > twa-app/settings.gradle
           pluginManagement {
@@ -81,8 +82,8 @@ jobs:
                   applicationId "com.talentos.app"
                   minSdk 21
                   targetSdk 35
-                  versionCode 1
-                  versionName "1.0.0"
+                  versionCode 2
+                  versionName "1.0.1"
               }
 
               buildTypes {
@@ -98,7 +99,7 @@ jobs:
           }
 
           dependencies {
-              implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0'
+              implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.7.3'
           }
           EOF
 
@@ -134,9 +135,9 @@ jobs:
 
               <application
                   android:allowBackup="true"
-                  android:icon="@drawable/ic_launcher"
+                  android:icon="@mipmap/ic_launcher"
                   android:label="@string/app_name"
-                  android:roundIcon="@drawable/ic_launcher"
+                  android:roundIcon="@mipmap/ic_launcher"
                   android:supportsRtl="true"
                   android:theme="@android:style/Theme.Translucent.NoTitleBar">
 
@@ -148,7 +149,7 @@ jobs:
                       android:name="com.google.androidbrowserhelper.trusted.LauncherActivity"
                       android:exported="true"
                       android:label="@string/app_name"
-                      android:screenOrientation="portrait">
+                      android:screenOrientation="unspecified">
 
                       <meta-data
                           android:name="android.support.customtabs.trusted.DEFAULT_URL"
@@ -206,7 +207,7 @@ jobs:
           </manifest>
           EOF
 
-      - name: Build & Sign TalentOS Release APK
+      - name: Build & Sign TalentOS v1.0.1 Release APK
         working-directory: twa-app
         run: |
           gradle assembleRelease --no-daemon
@@ -229,10 +230,10 @@ jobs:
             --ks-key-alias talentos \
             --ks-pass pass:talentos2026 \
             --key-pass pass:talentos2026 \
-            --out release-output/TalentOS-v1.0.0.apk \
+            --out release-output/TalentOS-v1.0.1.apk \
             app-release-aligned.apk
 
-          "$BUILD_TOOLS/apksigner" verify --verbose release-output/TalentOS-v1.0.0.apk
+          "$BUILD_TOOLS/apksigner" verify --verbose release-output/TalentOS-v1.0.1.apk
 
           SHA256=$(keytool -list -v -keystore release-output/android.keystore -alias talentos -storepass talentos2026 | grep "SHA256:" | awk '{print $2}')
           cat <<EOF > release-output/assetlinks.json
@@ -260,5 +261,5 @@ jobs:
       - name: Upload Downloadable APK Package
         uses: actions/upload-artifact@v4
         with:
-          name: TalentOS-Android-Package
+          name: TalentOS-Android-Package-v1.0.1
           path: twa-app/release-output/*
