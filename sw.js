@@ -1,12 +1,12 @@
 /* =========================================================
    TalentOS V2.1 — Service Worker (Network-First App Shell)
-   Enables native mobile installation while keeping API calls live.
    ========================================================= */
 
-const CACHE_NAME = "talentos-shell-v2-1";
+const CACHE_NAME = "talentos-shell-v2-2";
 const APP_SHELL_FILES = [
   "/",
   "/index.html",
+  "/privacy.html",
   "/styles.css",
   "/shell.js",
   "/extractor.js",
@@ -38,7 +38,6 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
 
   const url = new URL(req.url);
-  // Never cache serverless API routes or cross-origin requests
   if (url.origin !== self.location.origin || url.pathname.startsWith("/api/")) {
     return;
   }
