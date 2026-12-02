@@ -20,13 +20,15 @@ jobs:
           node-version: "20"
 
       - name: Set Up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: "temurin"
           java-version: "17"
 
-      - name: Generate Release Keystore & TWA Manifest
+      - name: Accept Android SDK Licenses & Generate Keystore
         run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+
           mkdir -p twa-build
           cd twa-build
 
@@ -62,10 +64,10 @@ jobs:
             "navigationDividerColor": "#0F172A",
             "navigationDividerColorDark": "#0F172A",
             "backgroundColor": "#0F172A",
-            "enableNotifications": true,
+            "enableNotifications": false,
             "startUrl": "/",
             "iconUrl": "https://talentos-engine-1.vercel.app/api/icon?size=512",
-            "maskableIconUrl": "https://talentos-engine-1.vercel.app/api/icon?size=512",
+            "maskableIconUrl": "https://talentos-engine-1.vercel.app/api/icon?size=512&variant=maskable",
             "splashScreenFadeOutDuration": 300,
             "signingKey": {
               "path": "./android.keystore",
@@ -97,19 +99,36 @@ jobs:
           }
           EOF
 
-      - name: Compile Signed Android APK & Bundle
+      - name: Compile & Sign TalentOS APK
         working-directory: twa-build
-        env:
-          BUBBLEWRAP_KEYSTORE_PASSWORD: talentos2026
-          BUBBLEWRAP_KEY_PASSWORD: talentos2026
         run: |
-          npx --yes @bubblewrap/cli update --skipPwaValidation
-          npx --yes @bubblewrap/cli build
+          yes "" | script -q -e -c "npx --yes @bubblewrap/cli update --skipPwaValidation" /dev/null
+          yes "" | script -q -e -c "npx --yes @bubblewrap/cli build --skipPwaValidation --skipSigning" /dev/null
+
           mkdir -p release-output
-          cp app-release-signed.apk release-output/TalentOS-v1.0.0.apk
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
+
+          "$BUILD_TOOLS/zipalign" -v -p 4 app-release-unsigned.apk app-release-aligned.apk
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks android.keystore \
+            --ks-key-alias talentos \
+            --ks-pass pass:talentos2026 \
+            --key-pass pass:talentos2026 \
+            --out release-output/TalentOS-v1.0.0.apk \
+            app-release-aligned.apk
+
+          "$BUILD_TOOLS/apksigner" verify --verbose release-output/TalentOS-v1.0.0.apk
+
           cp app-release-bundle.aab release-output/TalentOS-v1.0.0.aab
+          jarsigner -verbose -sigalg SHA256withRSA -digestalg SHA-256 \
+            -keystore android.keystore \
+            -storepass talentos2026 \
+            -keypass talentos2026 \
+            release-output/TalentOS-v1.0.0.aab talentos
+
           cp android.keystore release-output/android.keystore
           if [ -f assetlinks.json ]; then cp assetlinks.json release-output/assetlinks.json; fi
+
           cat <<EOF > release-output/keystore-info.txt
           Package ID: com.talentos.app
           Keystore File: android.keystore
