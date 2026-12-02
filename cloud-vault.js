@@ -1,7 +1,7 @@
 /* =========================================================
-   TalentOS V2.0 — Segment 4: Cloud Vault & Intake Controller
-   Syncs Pending Candidate Intakes + Calibrated Master Profiles
-   between Supabase Cloud and local browser storage.
+   TalentOS V2.1 — Cloud Vault & Live Intake Controller
+   - Renders real-time Remote-Fit Report for public users
+   - Displays pre-audited submissions in Admin Workbench
    ========================================================= */
 
 (function initTalentOSCloudVault() {
@@ -11,9 +11,6 @@
   let cachedCloudProfiles = [];
   let cloudConfigured = false;
 
-  /* ---------------------------------------------------------
-     1. Local Fallback Cache Helpers
-     --------------------------------------------------------- */
   function readLocalVault() {
     try {
       const raw = localStorage.getItem(LOCAL_VAULT_KEY);
@@ -28,7 +25,7 @@
     try {
       localStorage.setItem(LOCAL_VAULT_KEY, JSON.stringify(items.slice(0, MAX_LOCAL_ITEMS)));
     } catch {
-      // Ignore storage quota warnings
+      // Ignore quota limits
     }
   }
 
@@ -53,10 +50,7 @@
     writeLocalVault(filtered);
   }
 
-  /* ---------------------------------------------------------
-     2. Cloud + Local Persistence Entry Point
-     --------------------------------------------------------- */
-  window.persistTalentOSProfile = async function (report, intakeRecordId = null) {
+  window.persistTalentOSProfile = async function (report, recordId = null) {
     if (!report?.snapshot?.full_name) return;
     saveToLocalCache(report);
 
@@ -66,7 +60,7 @@
         headers: { "Content-Type": "application/json" },
         credentials: "same-origin",
         body: JSON.stringify({
-          id: intakeRecordId || null,
+          id: recordId || null,
           report,
           rawResumeText: window.TalentOSState?.extractedText || "",
         }),
@@ -76,15 +70,12 @@
         return;
       }
     } catch {
-      // Fall back to local rendering if offline
+      // Fall back to local cache
     }
 
     renderVaultPanels();
   };
 
-  /* ---------------------------------------------------------
-     3. Load Cloud Profiles & Pending Intake Queue
-     --------------------------------------------------------- */
   window.loadTalentOSVault = async function () {
     try {
       const res = await fetch("/api/vault", {
@@ -96,7 +87,6 @@
         cloudConfigured = Boolean(data.configured);
         if (cloudConfigured && Array.isArray(data.profiles)) {
           cachedCloudProfiles = data.profiles;
-          // Mirror audited profiles locally for offline reliability
           const auditedOnly = data.profiles.filter((p) => p.status === "audited" && p.audit_report);
           if (auditedOnly.length > 0) {
             writeLocalVault(auditedOnly);
@@ -127,106 +117,7 @@
     }
   }
 
-  /* ---------------------------------------------------------
-     4. Trigger Audit Directly From a Pending Candidate Intake
-     --------------------------------------------------------- */
-  async function auditPendingIntake(record) {
-    const prefs = record.intake_preferences || {};
-    const banner = document.getElementById("statusBanner");
-    const pipeline = document.getElementById("pipelineSteps");
-    const extractStep = pipeline?.querySelector('[data-step="extract"]');
-    const auditStep = pipeline?.querySelector('[data-step="audit"]');
-    const renderStep = pipeline?.querySelector('[data-step="render"]');
-    const reportSection = document.getElementById("reportSection");
-    const rawTextContent = document.getElementById("rawTextContent");
-    const btn = document.getElementById("analyzeBtn");
-    const spinner = document.getElementById("btnSpinner");
-    const btnLabel = document.getElementById("btnLabel");
-
-    function setAlert(msg, type) {
-      if (!banner) return;
-      banner.textContent = msg;
-      banner.className = `alert-banner alert-${type}`;
-    }
-
-    const isVision = prefs.resume_mode === "vision_pdf" && prefs.vision_base64;
-    const extractedPayload = isVision
-      ? {
-          mode: "vision_pdf",
-          mimeType: prefs.vision_mime || "application/pdf",
-          base64Data: prefs.vision_base64,
-          rawText: record.raw_resume_text || "[Scanned PDF]",
-          stats: { atsStructuralWarnings: prefs.ats_warnings || [] },
-        }
-      : {
-          mode: "text",
-          rawText: record.raw_resume_text || "",
-          stats: { atsStructuralWarnings: prefs.ats_warnings || [] },
-        };
-
-    const cleanIntakePrefs = {
-      candidate_name: record.full_name,
-      contact: prefs.contact || record.phone,
-      target_roles: prefs.target_roles || record.primary_domain,
-      timezone_overlap: prefs.timezone_overlap,
-      notice_period: prefs.notice_period,
-      compensation_floor: prefs.compensation_floor,
-      additional_metrics_and_tools: prefs.additional_metrics_and_tools,
-    };
-
-    try {
-      btn.disabled = true;
-      spinner.classList.remove("hidden");
-      pipeline.classList.remove("hidden");
-      extractStep.className = "pipe-step done";
-      auditStep.className = "pipe-step active";
-      renderStep.className = "pipe-step";
-
-      const startTime = Date.now();
-      btnLabel.textContent = `Auditing ${record.full_name}...`;
-
-      const aiResult = await window.TalentOSAIEngine.auditExtractedPayload(
-        extractedPayload,
-        cleanIntakePrefs
-      );
-
-      const totalSecs = ((Date.now() - startTime) / 1000).toFixed(1);
-      window.TalentOSState.extractedText = aiResult.cleanedText;
-      window.TalentOSState.auditReport = aiResult.report;
-      window.TalentOSState.reportMarkdown = aiResult.markdown;
-      window.TalentOSState.reportJson = aiResult.jsonString;
-
-      auditStep.className = "pipe-step done";
-      renderStep.className = "pipe-step active";
-
-      rawTextContent.textContent = aiResult.cleanedText;
-      reportSection.classList.remove("hidden");
-
-      if (typeof window.renderTalentOSReport === "function") {
-        window.renderTalentOSReport(aiResult.report);
-      }
-
-      await window.persistTalentOSProfile(aiResult.report, record.id);
-      renderStep.className = "pipe-step done";
-
-      setAlert(
-        `Intake Audited in ${totalSecs}s — ${aiResult.report.snapshot.full_name} · Remote Score: ${aiResult.report.remote_audit.remote_readiness_score}/10.`,
-        "success"
-      );
-    } catch (err) {
-      setAlert(err.message || "Failed to audit candidate intake.", "error");
-    } finally {
-      if (typeof window.refreshTalentOSReadiness === "function") {
-        window.refreshTalentOSReadiness();
-      } else {
-        btn.disabled = false;
-      }
-      spinner.classList.add("hidden");
-      btnLabel.textContent = "Run Epistemic Resume Audit";
-    }
-  }
-
-  function openSavedProfile(record) {
+  function openSavedProfile(record, markReviewed = false) {
     if (!record?.audit_report) return;
     const report = record.audit_report;
     window.TalentOSState.auditReport = report;
@@ -238,17 +129,21 @@
 
     const rawTextContent = document.getElementById("rawTextContent");
     if (rawTextContent) {
-      rawTextContent.textContent = record.raw_resume_text || "Loaded from vault.";
+      rawTextContent.textContent = record.raw_resume_text || "Loaded from Cloud Vault.";
     }
 
     const banner = document.getElementById("statusBanner");
     if (banner) {
-      banner.textContent = `Loaded Master Profile: ${record.full_name} (Score: ${record.remote_score}/10).`;
+      banner.textContent = `Loaded ${record.full_name} (Remote Score: ${record.remote_score}/10).`;
       banner.className = "alert-banner alert-info";
     }
 
     if (typeof window.renderTalentOSReport === "function") {
       window.renderTalentOSReport(report);
+    }
+
+    if (markReviewed && record.status === "pending_intake") {
+      window.persistTalentOSProfile(report, record.id);
     }
   }
 
@@ -269,9 +164,6 @@
     renderVaultPanels();
   }
 
-  /* ---------------------------------------------------------
-     5. Render Pending Intakes & Master Profile Vault UI
-     --------------------------------------------------------- */
   function renderVaultPanels() {
     const mount = document.getElementById("vaultMountPoint");
     if (!mount) return;
@@ -281,7 +173,7 @@
     const pending = records.filter((r) => r.status === "pending_intake");
     const audited = records.filter((r) => r.status !== "pending_intake" && r.audit_report);
 
-    // A. Pending Candidate Intake Queue (if any)
+    // A. Incoming Candidate Submissions Queue
     if (pending.length > 0) {
       const queueCard = document.createElement("section");
       queueCard.className = "card intake-queue-card";
@@ -290,10 +182,10 @@
       header.className = "card-header";
       header.innerHTML = `
         <div class="step-title">
-          <span class="intake-live-badge">NEW INTAKE</span>
-          <h2>Candidate Submissions</h2>
+          <span class="intake-live-badge">NEW SUBMISSION</span>
+          <h2>Incoming Candidate Audits</h2>
         </div>
-        <span class="vault-count">${pending.length} Waiting</span>
+        <span class="vault-count">${pending.length} New</span>
       `;
       queueCard.appendChild(header);
 
@@ -310,11 +202,11 @@
 
         const nameEl = document.createElement("div");
         nameEl.className = "vault-cand-name";
-        nameEl.textContent = rec.full_name;
+        nameEl.textContent = `${rec.full_name} · Score ${rec.remote_score}/10`;
 
         const metaEl = document.createElement("div");
         metaEl.className = "vault-cand-meta";
-        metaEl.textContent = `${prefs.target_roles || rec.primary_domain} · ${prefs.timezone_overlap || "Timezone N/A"} · ${prefs.compensation_floor || ""}`;
+        metaEl.textContent = `${prefs.target_roles || rec.primary_domain} · ${prefs.timezone_overlap || ""} · ${prefs.compensation_floor || ""}`;
 
         info.appendChild(nameEl);
         info.appendChild(metaEl);
@@ -322,20 +214,20 @@
         const actions = document.createElement("div");
         actions.className = "vault-row-actions";
 
-        const auditBtn = document.createElement("button");
-        auditBtn.type = "button";
-        auditBtn.className = "audit-now-btn";
-        auditBtn.textContent = "Audit Now";
-        auditBtn.addEventListener("click", () => auditPendingIntake(rec));
+        const viewBtn = document.createElement("button");
+        viewBtn.type = "button";
+        viewBtn.className = "audit-now-btn";
+        viewBtn.textContent = "Review Report";
+        viewBtn.addEventListener("click", () => openSavedProfile(rec, true));
 
         const delBtn = document.createElement("button");
         delBtn.type = "button";
         delBtn.className = "vault-del-btn";
-        delBtn.title = "Dismiss submission";
+        delBtn.title = "Delete submission";
         delBtn.textContent = "✕";
         delBtn.addEventListener("click", () => deleteRecord(rec));
 
-        actions.appendChild(auditBtn);
+        actions.appendChild(viewBtn);
         actions.appendChild(delBtn);
 
         row.appendChild(info);
@@ -351,9 +243,7 @@
     const drawer = document.createElement("details");
     drawer.id = "candidateVaultDrawer";
     drawer.className = "vault-drawer";
-    if (audited.length > 0 && pending.length === 0) {
-      drawer.open = false;
-    }
+    drawer.open = true;
 
     const summary = document.createElement("summary");
     summary.className = "vault-summary";
@@ -370,9 +260,8 @@
     if (!audited.length) {
       const empty = document.createElement("p");
       empty.className = "card-hint";
-      empty.textContent = cloudConfigured
-        ? "Cloud Vault connected. Audited Master Profiles will sync automatically across your phone and laptop."
-        : "No audited profiles saved yet. Run a resume audit above to save your first Master Profile.";
+      empty.textContent =
+        "No reviewed profiles yet. Incoming candidate audits appear above and move here once reviewed.";
       body.appendChild(empty);
     } else {
       for (const item of audited) {
@@ -393,7 +282,7 @@
 
         loadBtn.appendChild(titleEl);
         loadBtn.appendChild(metaEl);
-        loadBtn.addEventListener("click", () => openSavedProfile(item));
+        loadBtn.addEventListener("click", () => openSavedProfile(item, false));
 
         const delBtn = document.createElement("button");
         delBtn.type = "button";
@@ -413,14 +302,22 @@
   }
 
   /* ---------------------------------------------------------
-     6. Public Candidate Self-Intake Form Submission (?intake=1)
+     Public Live Audit & Intake Execution
      --------------------------------------------------------- */
   window.submitTalentOSCandidateIntake = async function () {
     const banner = document.getElementById("intakeBanner");
-    const successCard = document.getElementById("intakeSuccessCard");
     const submitBtn = document.getElementById("intakeSubmitBtn");
     const spinner = document.getElementById("intakeSpinner");
     const btnLabel = document.getElementById("intakeBtnLabel");
+    const rawTextContent = document.getElementById("rawTextContent");
+
+    let elapsedTimer = null;
+    function stopTimer() {
+      if (elapsedTimer) {
+        clearInterval(elapsedTimer);
+        elapsedTimer = null;
+      }
+    }
 
     function setAlert(msg, type) {
       if (!banner) return;
@@ -439,7 +336,6 @@
 
     try {
       banner.className = "alert-banner hidden";
-      successCard.classList.add("hidden");
 
       if (fullName.length < 2 || contact.length < 5 || targetRoles.length < 2) {
         throw new Error("Please complete your Full Name, Email & WhatsApp, and Target Role(s).");
@@ -448,22 +344,27 @@
         throw new Error("Please select your Timezone Overlap, Notice Period, and Compensation Floor.");
       }
       if (!consentGiven) {
-        throw new Error("Please tick the data processing consent checkbox to proceed.");
+        throw new Error("Please tick the consent checkbox to run your Remote-Fit Audit.");
       }
 
       submitBtn.disabled = true;
       spinner.classList.remove("hidden");
-      btnLabel.textContent = "Processing Resume...";
+      btnLabel.textContent = "1/2 Extracting Resume...";
 
       const extracted = await window.TalentOSExtractor.extractIntakeInput();
       const isVision = extracted.mode === "vision_pdf";
       const cleanedText = isVision
-        ? ""
+        ? extracted.rawText
         : window.TalentOSAIEngine
         ? window.TalentOSAIEngine.sanitizeExtractedText(extracted.rawText)
         : extracted.rawText;
 
-      btnLabel.textContent = "Encrypting & Submitting...";
+      const startTime = Date.now();
+      btnLabel.textContent = "2/2 Running Live Remote-Fit Audit (1s)...";
+      elapsedTimer = setInterval(() => {
+        const secs = Math.floor((Date.now() - startTime) / 1000);
+        btnLabel.textContent = `2/2 Running Live Remote-Fit Audit (${secs}s)...`;
+      }, 1000);
 
       const res = await fetch("/api/intake", {
         method: "POST",
@@ -478,7 +379,7 @@
           extraNotes,
           consentGiven,
           resumeMode: isVision ? "vision_pdf" : "text",
-          rawText: cleanedText,
+          rawText: isVision ? "" : cleanedText,
           base64Data: isVision ? extracted.base64Data : null,
           fileName: extracted.fileName,
           atsStructuralWarnings: extracted.stats?.atsStructuralWarnings || [],
@@ -486,19 +387,40 @@
       });
 
       const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.submitted) {
-        throw new Error(data.error || "Submission failed. Please check your connection and retry.");
+      stopTimer();
+
+      if (!res.ok || !data.report) {
+        throw new Error(data.error || "Unable to complete live audit. Please retry.");
       }
 
-      successCard.textContent = `✓ Thank you, ${fullName.split(/\s+/)[0]}! Your resume and remote preferences have been securely received for Master Profile calibration.`;
-      successCard.classList.remove("hidden");
-      submitBtn.classList.add("hidden");
+      const report = data.report;
+      window.TalentOSState.auditReport = report;
+      window.TalentOSState.extractedText = cleanedText;
+      window.TalentOSState.reportMarkdown = window.TalentOSAIEngine
+        ? window.TalentOSAIEngine.formatAsMarkdown(report)
+        : "";
+      window.TalentOSState.reportJson = JSON.stringify(report, null, 2);
+
+      if (rawTextContent) {
+        rawTextContent.textContent = cleanedText;
+      }
+
+      if (typeof window.renderTalentOSReport === "function") {
+        window.renderTalentOSReport(report);
+      }
+
+      setAlert(
+        `✓ Audit Complete! Your Remote Readiness Score is ${report.remote_audit?.remote_readiness_score}/10 — scroll down to inspect your full report.`,
+        "success"
+      );
     } catch (err) {
-      setAlert(err.message || "Unable to submit profile.", "error");
+      stopTimer();
+      setAlert(err.message || "Unable to complete live audit.", "error");
     } finally {
+      stopTimer();
       submitBtn.disabled = false;
       spinner.classList.add("hidden");
-      btnLabel.textContent = "Submit Profile Securely";
+      btnLabel.textContent = "Run Live Remote-Fit Audit";
     }
   };
 })();
