@@ -1,16 +1,22 @@
 /* =========================================================
-   TalentOS V3.2 — Multi-Model Human-Mind Resume Synthesizer
+   TalentOS V4.0 — Multi-Provider Human-Mind Resume Synthesizer
    Endpoint: POST /api/build-resume
-   - Runs gemini-3.6-flash + gemini-3.5-flash-lite in parallel
-     and uses a Human-Authenticity Judge to select the most
-     natural, zero-buzzword, evidence-locked resume draft
-   - Elastic 1-to-4 Page Editorial Architect
-   - Pocket Interview Defense Shield & 1-Tap Bullet Refiner
+   - Runs ALL available AI models independently in parallel:
+     * Gemini Council (4-Carbon, 4-Neon, 4-Hydrogen, 3.8-Flash,
+       3.5-Flash-Lite)
+     * OpenAI Council (gpt-6.2-sol, gpt-6.1-terra, gpt-4.1)
+     * Anthropic Council (claude-opus-5-5, claude-sonnet-5-5)
+     * Groq & OpenRouter Councils (when configured)
+   - Evaluates every independent draft on Human Cadence,
+     Zero-Buzzword Authenticity & Verified Metric Density,
+     then selects & refines ONE cohesive human resume.
    ========================================================= */
 
 export const config = {
   maxDuration: 60,
 };
+
+const MODEL_TIMEOUT_MS = 28000;
 
 const SERVER_VERB_MAP = [
   [/\bspearheaded\b/gi, "led"],
@@ -92,7 +98,117 @@ function parseJsonSafe(rawText) {
   }
 }
 
-function normalizeBuiltResume(raw, fallbackProfile = {}, scoreInfo = {}, modelWinner = "gemini-3.6-flash") {
+async function fetchWithTimeout(url, options, timeoutMs = MODEL_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/* ---------------------------------------------------------
+   1. Independent Provider Draft Builders
+   --------------------------------------------------------- */
+async function buildWithGemini({ apiKey, model, priority, systemInstruction, userPrompt }) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+    apiKey
+  )}`;
+
+  const res = await fetchWithTimeout(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: systemInstruction }] },
+      contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+      generationConfig: {
+        maxOutputTokens: 12288,
+        responseMimeType: "application/json",
+      },
+    }),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(`${model} (${res.status}): ${errText.slice(0, 120)}`);
+  }
+
+  const payload = await res.json();
+  const rawText = payload?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+  if (!rawText) throw new Error(`${model} returned empty output.`);
+  return { provider: "Google", model, priority, parsed: parseJsonSafe(rawText) };
+}
+
+async function buildWithOpenAICompatible({
+  endpoint,
+  apiKey,
+  provider,
+  model,
+  priority,
+  extraHeaders = {},
+  systemInstruction,
+  userPrompt,
+}) {
+  const res = await fetchWithTimeout(endpoint, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+      ...extraHeaders,
+    },
+    body: JSON.stringify({
+      model,
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: systemInstruction },
+        { role: "user", content: userPrompt },
+      ],
+    }),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(`${model} (${res.status}): ${errText.slice(0, 120)}`);
+  }
+
+  const payload = await res.json();
+  const rawText = payload?.choices?.[0]?.message?.content || "";
+  if (!rawText) throw new Error(`${model} returned empty output.`);
+  return { provider, model, priority, parsed: parseJsonSafe(rawText) };
+}
+
+async function buildWithAnthropic({ apiKey, model, priority, systemInstruction, userPrompt }) {
+  const res = await fetchWithTimeout("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-api-key": apiKey,
+      "anthropic-version": "2023-06-01",
+    },
+    body: JSON.stringify({
+      model,
+      max_tokens: 12288,
+      system: `${systemInstruction}\nReturn strictly valid raw JSON with no markdown fences.`,
+      messages: [{ role: "user", content: userPrompt }],
+    }),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(`${model} (${res.status}): ${errText.slice(0, 120)}`);
+  }
+
+  const payload = await res.json();
+  const rawText = payload?.content?.[0]?.text || "";
+  if (!rawText) throw new Error(`${model} returned empty output.`);
+  return { provider: "Anthropic", model, priority, parsed: parseJsonSafe(rawText) };
+}
+
+/* ---------------------------------------------------------
+   2. Post-Generation Structural Normalizer & Human-Voice Judge
+   --------------------------------------------------------- */
+function normalizeBuiltResume(raw, fallbackProfile = {}, scoreInfo = {}, metaInfo = {}) {
   const header = {
     fullName: scrubHumanLine(raw?.header?.fullName || fallbackProfile.fullName || "Candidate"),
     targetHeadline: scrubHumanLine(
@@ -110,6 +226,13 @@ function normalizeBuiltResume(raw, fallbackProfile = {}, scoreInfo = {}, modelWi
 
   const rawEd = raw?.editorialDecisions || {};
   const estPages = Math.max(1, Math.min(4, Math.round(Number(rawEd.estimatedPages) || 1)));
+  const councilNote =
+    metaInfo.councilModels && metaInfo.councilModels.length > 1
+      ? ` Synthesized across ${metaInfo.councilModels.length} independent AI models (${metaInfo.councilModels.join(
+          ", "
+        )}) with ${metaInfo.winnerModel} selected as lead voice.`
+      : "";
+
   const editorialDecisions = {
     estimatedPages: estPages,
     layoutArchetype: scrubHumanLine(rawEd.layoutArchetype || "Reverse-Chronological Narrative"),
@@ -122,11 +245,12 @@ function normalizeBuiltResume(raw, fallbackProfile = {}, scoreInfo = {}, modelWi
     hobbiesDecision: scrubHumanLine(
       rawEd.hobbiesDecision || "Included only high-endurance and leadership-signaling activities."
     ),
-    writerMonologue: scrubHumanLine(
+    writerMonologue: `${scrubHumanLine(
       rawEd.writerMonologue ||
         `Structured as a natural ${estPages}-page human narrative anchored strictly to verified resume facts and diagnostic answers.`
-    ),
-    synthesizerModel: modelWinner,
+    )}${councilNote}`,
+    synthesizerModel: metaInfo.winnerModel || "gemini-3.5-flash-lite",
+    councilModels: metaInfo.councilModels || [],
   };
 
   const rawSections = Array.isArray(raw?.sections) ? raw.sections : [];
@@ -283,7 +407,7 @@ function normalizeBuiltResume(raw, fallbackProfile = {}, scoreInfo = {}, modelWi
   };
 }
 
-function scoreHumanDraftQuality(resumeObj) {
+function scoreHumanDraftQuality(resumeObj, priorityBoost = 0) {
   const allBullets = [];
   for (const sec of resumeObj.sections || []) {
     if (Array.isArray(sec.bullets)) sec.bullets.forEach((b) => allBullets.push(b.text));
@@ -293,39 +417,28 @@ function scoreHumanDraftQuality(resumeObj) {
   }
   const fullText = [resumeObj.summary, ...allBullets].join(" ");
   const numbersCount = (fullText.match(/\d+(?:[.,]\d+)?%?/g) || []).length;
+  const qaLinkedCount = allBullets.filter((t) => t.length >= 25).length;
   const buzzwordHits = (
-    fullText.match(/\b(?:synergy|paradigm|tapestry|delve|testament|holistic|pivotal|realm|beacon)\b/gi) || []
+    fullText.match(
+      /\b(?:synergy|paradigm|tapestry|delve|testament|holistic|pivotal|realm|beacon|spearheaded|orchestrated|leveraged)\b/gi
+    ) || []
   ).length;
-  return allBullets.length * 4 + numbersCount * 3 - buzzwordHits * 15;
-}
 
-async function callGeminiBuilder({ apiKey, model, systemInstruction, userPrompt }) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
-    apiKey
-  )}`;
+  // Reward burstiness (natural sentence length variation)
+  const lengths = allBullets.map((b) => b.split(/\s+/).length);
+  const mean = lengths.length ? lengths.reduce((a, b) => a + b, 0) / lengths.length : 15;
+  const variance = lengths.length
+    ? lengths.reduce((acc, l) => acc + Math.pow(l - mean, 2), 0) / lengths.length
+    : 0;
+  const burstinessBonus = Math.min(20, Math.round(Math.sqrt(variance) * 3));
 
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: systemInstruction }] },
-      contents: [{ role: "user", parts: [{ text: userPrompt }] }],
-      generationConfig: {
-        maxOutputTokens: 12288,
-        responseMimeType: "application/json",
-      },
-    }),
-  });
-
-  if (!response.ok) {
-    const errText = await response.text().catch(() => "");
-    throw new Error(`${model} (${response.status}): ${errText.slice(0, 140)}`);
-  }
-
-  const payload = await response.json();
-  const rawText = payload?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-  if (!rawText) throw new Error(`${model} returned empty output.`);
-  return { model, parsed: parseJsonSafe(rawText) };
+  return (
+    qaLinkedCount * 4 +
+    numbersCount * 3 +
+    burstinessBonus +
+    Math.round(priorityBoost * 0.25) -
+    buzzwordHits * 18
+  );
 }
 
 async function updateVaultWithResume(auditId, builtResume, reclaimedScore) {
@@ -357,6 +470,9 @@ async function updateVaultWithResume(auditId, builtResume, reclaimedScore) {
   } catch (_) {}
 }
 
+/* ---------------------------------------------------------
+   3. Main Stateless HTTP Handler
+   --------------------------------------------------------- */
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
 
@@ -365,11 +481,16 @@ export default async function handler(req, res) {
     return res.status(405).json({ ok: false, error: "Method not allowed. Use POST." });
   }
 
-  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
-  if (!apiKey) {
+  const geminiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || "";
+  const openAiKey = process.env.OPENAI_API_KEY || "";
+  const anthropicKey = process.env.ANTHROPIC_API_KEY || "";
+  const groqKey = process.env.GROQ_API_KEY || "";
+  const openRouterKey = process.env.OPENROUTER_API_KEY || "";
+
+  if (!geminiKey && !openAiKey && !anthropicKey && !groqKey && !openRouterKey) {
     return res.status(500).json({
       ok: false,
-      error: "Server configuration error: GEMINI_API_KEY is missing.",
+      error: "No AI provider keys configured. Add GEMINI_API_KEY in Vercel.",
     });
   }
 
@@ -391,14 +512,36 @@ export default async function handler(req, res) {
           ? "Compress this resume bullet into one razor-sharp 11-to-15 word line. Keep every real number, tool, and outcome. Zero AI buzzwords."
           : "Rewrite this resume bullet in raw, plain-spoken human operator English—like an experienced practitioner explaining what they actually did across a coffee table. Keep all exact facts and numbers. Zero corporate buzzwords.";
 
-      const out = await callGeminiBuilder({
-        apiKey,
-        model: "gemini-3.5-flash-lite",
-        systemInstruction: "You are a human executive resume editor. Output strict JSON only.",
-        userPrompt: `${instruction}\nTarget Role Context: ${jdContext}\nOriginal Bullet: ${bulletText}\nReturn ONLY valid JSON: {"refinedText": "..."}`,
-      });
+      const polishTasks = [];
+      if (geminiKey) {
+        polishTasks.push(
+          buildWithGemini({
+            apiKey: geminiKey,
+            model: "gemini-3.5-flash-lite",
+            priority: 85,
+            systemInstruction: "You are a human executive resume editor. Output strict JSON only.",
+            userPrompt: `${instruction}\nTarget Role Context: ${jdContext}\nOriginal Bullet: ${bulletText}\nReturn ONLY valid JSON: {"refinedText": "..."}`,
+          })
+        );
+      }
+      if (openAiKey) {
+        polishTasks.push(
+          buildWithOpenAICompatible({
+            endpoint: "https://api.openai.com/v1/chat/completions",
+            apiKey: openAiKey,
+            provider: "OpenAI",
+            model: "gpt-6.2-sol",
+            priority: 95,
+            systemInstruction: "You are a human executive resume editor. Output strict JSON only.",
+            userPrompt: `${instruction}\nTarget Role Context: ${jdContext}\nOriginal Bullet: ${bulletText}\nReturn ONLY valid JSON: {"refinedText": "..."}`,
+          })
+        );
+      }
 
-      const refined = scrubHumanLine(out.parsed?.refinedText || bulletText);
+      const settledPolish = await Promise.allSettled(polishTasks);
+      const bestPolish = settledPolish.find((r) => r.status === "fulfilled" && r.value?.parsed);
+      const refined = scrubHumanLine(bestPolish?.value?.parsed?.refinedText || bulletText);
+
       return res.status(200).json({ ok: true, refinedText: refined });
     }
 
@@ -446,7 +589,7 @@ export default async function handler(req, res) {
 3. RAW HANDWRITTEN "COFFEE-TABLE" PROSE & Q&A THREAD-WEAVING:
    - Weave verified Q&A answers directly into the matching job's narrative arc.
    - STRICT ZERO-HALLUCINATION LOCK: Every bullet MUST cite "sourceRef": "resume" or "qa_1".."qa_50". Never invent numbers, tools, or claims.
-   - BANNED WORDS: Never use "spearheaded, orchestrated, synergized, leverage, delve, testament, tapestry, pivotal, holistic, seamless, results-driven, dynamic, proven track record, meticulously". Use plain operator verbs (built, closed, fixed, cut, grew, ran, audited, trained, moved, handled).
+   - BANNED WORDS: Never use "spearheaded, orchestrated, synergized, leverage, delve, testament, tapestry, pivotal, holistic, seamless, results-driven, dynamic, proven track record, meticulously". Use plain operator verbs (built, closed, fixed, cut, grew, ran, audited, trained, moved, handled). Vary sentence lengths naturally (9 to 22 words).
 4. POCKET INTERVIEW DEFENSE SHIELD: Generate 5–8 defense cards mapping upgraded bullets back to verified proof and likely interviewer follow-up questions.`;
 
     const userPrompt = `TARGET COMPANY: ${companyName}
@@ -549,38 +692,128 @@ Return ONLY valid JSON matching this exact schema:
   ]
 }`;
 
-    // Run Best-of-2 Multi-Model Synthesizer in Parallel & Pick Highest Human-Voice Winner
-    const candidates = await Promise.allSettled([
-      callGeminiBuilder({ apiKey, model: "gemini-3.6-flash", systemInstruction, userPrompt }),
-      callGeminiBuilder({ apiKey, model: "gemini-3.5-flash-lite", systemInstruction, userPrompt }),
-    ]);
+    // Dispatch Independent Parallel Resume Synthesis Across All Configured AI Models
+    const builderTasks = [];
 
-    const normalizedDrafts = candidates
+    if (geminiKey) {
+      for (const gm of [
+        { id: "gemini-4-carbon", priority: 100 },
+        { id: "gemini-4-neon", priority: 95 },
+        { id: "gemini-4-hydrogen", priority: 90 },
+        { id: "gemini-3.8-flash", priority: 85 },
+        { id: "gemini-3.5-flash-lite", priority: 80 },
+      ]) {
+        builderTasks.push(
+          buildWithGemini({
+            apiKey: geminiKey,
+            model: gm.id,
+            priority: gm.priority,
+            systemInstruction,
+            userPrompt,
+          })
+        );
+      }
+    }
+
+    if (openAiKey) {
+      for (const om of [
+        { id: "gpt-6.2-sol", priority: 98 },
+        { id: "gpt-6.1-terra", priority: 92 },
+        { id: "gpt-4.1", priority: 84 },
+      ]) {
+        builderTasks.push(
+          buildWithOpenAICompatible({
+            endpoint: "https://api.openai.com/v1/chat/completions",
+            apiKey: openAiKey,
+            provider: "OpenAI",
+            model: om.id,
+            priority: om.priority,
+            systemInstruction,
+            userPrompt,
+          })
+        );
+      }
+    }
+
+    if (anthropicKey) {
+      for (const am of [
+        { id: "claude-opus-5-5", priority: 99 },
+        { id: "claude-sonnet-5-5", priority: 94 },
+      ]) {
+        builderTasks.push(
+          buildWithAnthropic({
+            apiKey: anthropicKey,
+            model: am.id,
+            priority: am.priority,
+            systemInstruction,
+            userPrompt,
+          })
+        );
+      }
+    }
+
+    if (groqKey) {
+      builderTasks.push(
+        buildWithOpenAICompatible({
+          endpoint: "https://api.groq.com/openai/v1/chat/completions",
+          apiKey: groqKey,
+          provider: "Groq",
+          model: "openai/gpt-oss-120b",
+          priority: 82,
+          systemInstruction,
+          userPrompt,
+        })
+      );
+    }
+
+    if (openRouterKey) {
+      builderTasks.push(
+        buildWithOpenAICompatible({
+          endpoint: "https://openrouter.ai/api/v1/chat/completions",
+          apiKey: openRouterKey,
+          provider: "OpenRouter",
+          model: "openrouter/auto",
+          priority: 89,
+          extraHeaders: { "HTTP-Referer": "https://talentos-engine-1.vercel.app" },
+          systemInstruction,
+          userPrompt,
+        })
+      );
+    }
+
+    const settled = await Promise.allSettled(builderTasks);
+    const successfulDrafts = settled
       .filter((r) => r.status === "fulfilled" && r.value?.parsed)
-      .map((r) => {
-        const norm = normalizeBuiltResume(
-          r.value.parsed,
+      .map((r) => r.value);
+
+    if (successfulDrafts.length === 0) {
+      const firstErr = settled.find((r) => r.status === "rejected")?.reason;
+      return res.status(502).json({
+        ok: false,
+        error: `Resume synthesizer upstream error: ${firstErr?.message || "All models failed."}`,
+      });
+    }
+
+    const councilModels = successfulDrafts.map((d) => d.model);
+
+    // Evaluate all independent drafts and pick the most natural, evidence-dense human draft
+    const rankedDrafts = successfulDrafts
+      .map((d) => {
+        const provisional = normalizeBuiltResume(
+          d.parsed,
           matchReport.candidateProfile || {},
           scoreInfo,
-          r.value.model
+          { winnerModel: d.model, councilModels }
         );
         return {
-          model: r.value.model,
-          resume: norm,
-          qualityScore: scoreHumanDraftQuality(norm),
+          model: d.model,
+          resume: provisional,
+          qualityScore: scoreHumanDraftQuality(provisional, d.priority),
         };
       })
       .sort((a, b) => b.qualityScore - a.qualityScore);
 
-    if (normalizedDrafts.length === 0) {
-      const firstErr = candidates.find((r) => r.status === "rejected")?.reason;
-      return res.status(502).json({
-        ok: false,
-        error: `Resume synthesizer upstream error: ${firstErr?.message || "Synthesis failed."}`,
-      });
-    }
-
-    const winner = normalizedDrafts[0];
+    const winner = rankedDrafts[0];
     updateVaultWithResume(auditId, winner.resume, scoreInfo.reclaimedScore).catch(() => {});
 
     return res.status(200).json({
@@ -589,6 +822,7 @@ Return ONLY valid JSON matching this exact schema:
       sessionNonce,
       companyName,
       modelWinner: winner.model,
+      councilModels,
       resume: winner.resume,
       builtAt: new Date().toISOString(),
     });
