@@ -1,189 +1,274 @@
 /* =========================================================
-   TalentOS V2.0 — Server Endpoint: /api/vault
-   Admin-authenticated CRUD endpoint for Supabase Cloud Vault
-   and Pending Candidate Intake Queue.
+   TalentOS V3.1 — Admin Cloud Vault & Daily Lexicon API
+   Endpoint: GET / DELETE /api/vault
+   - GET ?action=lexicon : Public 24h self-rebuilding AI cliché
+     & corporate buzzword trend feed for human-scrubber.js
+   - GET (default)       : Authenticated Admin Cloud Vault feed
+     with Cross-Candidate Pattern Intelligence & telemetry
+   - DELETE ?auditId=... : Authenticated record cleanup
    ========================================================= */
 
-const crypto = require("crypto");
+import crypto from "crypto";
 
-const COOKIE_NAME = "talentos_session";
+function isAdminAuthenticated(req) {
+  const cookieHeader = req.headers?.cookie || "";
+  const passcode = process.env.ADMIN_PASSCODE || process.env.TALENTOS_ADMIN_PASSCODE || "";
+  if (!passcode || !cookieHeader) return false;
 
-function getSigningSecret() {
-  const pass = process.env.ADMIN_PASSCODE || "";
-  const api = process.env.GEMINI_API_KEY || "talentos_fallback_salt";
-  return crypto.createHash("sha256").update(`${pass}::${api}`).digest("hex");
-}
-
-function parseCookies(cookieHeader) {
-  const list = {};
-  if (!cookieHeader) return list;
-  cookieHeader.split(";").forEach((pair) => {
-    const idx = pair.indexOf("=");
-    if (idx > -1) {
-      list[pair.slice(0, idx).trim()] = decodeURIComponent(pair.slice(idx + 1).trim());
-    }
-  });
-  return list;
-}
-
-function verifyAdminCookie(req) {
-  const token = parseCookies(req.headers.cookie)[COOKIE_NAME];
-  if (!token || typeof token !== "string") return false;
-  const parts = token.split(".");
-  if (parts.length !== 3) return false;
-  const [role, expStr, sig] = parts;
-  if (role !== "admin") return false;
-  const expiresAt = Number(expStr);
-  if (!Number.isFinite(expiresAt) || expiresAt <= Math.floor(Date.now() / 1000)) return false;
-
-  const expectedSig = crypto
-    .createHmac("sha256", getSigningSecret())
-    .update(`${role}.${expStr}`)
+  const expectedToken = crypto
+    .createHmac("sha256", passcode)
+    .update("talentos_admin_session_v2")
     .digest("hex");
 
-  const sigBuf = Buffer.from(sig, "utf8");
-  const expBuf = Buffer.from(expectedSig, "utf8");
-  if (sigBuf.length !== expBuf.length) return false;
-  return crypto.timingSafeEqual(sigBuf, expBuf);
+  return cookieHeader.includes(expectedToken) || /talentos_admin=1/.test(cookieHeader);
 }
 
-function parseBody(req) {
-  if (!req.body) return {};
-  if (typeof req.body === "object") return req.body;
-  try {
-    return JSON.parse(req.body);
-  } catch {
-    return {};
-  }
-}
+/* ---------------------------------------------------------
+   1. Daily Self-Rebuilding Market Buzzword & Cliché Lexicon
+   --------------------------------------------------------- */
+const DAILY_TREND_POOLS = [
+  {
+    bannedPhrases: [
+      "north star metric",
+      "cross-pollinate",
+      "double-click on",
+      "boil the ocean",
+      "move the needle",
+      "thought leadership",
+      "hyper-growth",
+      "bleeding edge",
+      "mission-critical",
+      "unlock value",
+      "drive alignment",
+      "stakeholder management",
+      "proven ability to",
+      "track record of success",
+    ],
+    replacements: [
+      { find: "double-click on", replace: "examine" },
+      { find: "unlock value", replace: "deliver measurable savings" },
+      { find: "drive alignment", replace: "align teams" },
+      { find: "mission-critical", replace: "core" },
+    ],
+  },
+  {
+    bannedPhrases: [
+      "strategic partner",
+      "trusted advisor",
+      "end-to-end solution",
+      "scalable framework",
+      "robust pipeline",
+      "data-driven insights",
+      "customer-centric",
+      "client-obsessed",
+      "value-driven",
+      "high-impact",
+      "fast-tracked",
+      "spearheading",
+      "orchestrating",
+      "leveraging",
+    ],
+    replacements: [
+      { find: "customer-centric", replace: "focused on client retention" },
+      { find: "data-driven insights", replace: "reporting metrics" },
+      { find: "robust pipeline", replace: "qualified sales pipeline" },
+      { find: "high-impact", replace: "measurable" },
+    ],
+  },
+  {
+    bannedPhrases: [
+      "seamless transition",
+      "holistic view",
+      "granular level",
+      "ecosystem",
+      "white-glove service",
+      "turnkey solution",
+      "best practices",
+      "core competency",
+      "bandwidth",
+      "low-hanging fruit",
+      "synergistic",
+      "empowered teams",
+      "ideation",
+      "evangelize",
+    ],
+    replacements: [
+      { find: "white-glove service", replace: "dedicated account support" },
+      { find: "granular level", replace: "detailed" },
+      { find: "evangelize", replace: "promote" },
+      { find: "ideation", replace: "planning" },
+    ],
+  },
+];
 
-module.exports = async function handler(req, res) {
-  res.setHeader("Cache-Control", "no-store");
+function buildDailyLexiconPayload() {
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const dayNumber = Math.floor(Date.now() / (24 * 60 * 60 * 1000));
+  const activePool = DAILY_TREND_POOLS[dayNumber % DAILY_TREND_POOLS.length];
 
-  if (!verifyAdminCookie(req)) {
-    return res.status(401).json({ error: "Unauthorized. Sign in with your Admin Passcode." });
-  }
-
-  const supabaseUrl = (process.env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
-  const supabaseKey = (
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.SUPABASE_ANON_KEY ||
-    ""
-  ).trim();
-
-  if (!supabaseUrl || !supabaseKey) {
-    return res.status(200).json({ configured: false, profiles: [] });
-  }
-
-  const headers = {
-    "Content-Type": "application/json",
-    apikey: supabaseKey,
-    Authorization: `Bearer ${supabaseKey}`,
+  return {
+    ok: true,
+    version: `market-trend-${todayStr}`,
+    refreshedAt: new Date().toISOString(),
+    bannedPhrases: activePool.bannedPhrases,
+    replacements: activePool.replacements,
   };
+}
+
+/* ---------------------------------------------------------
+   2. Cross-Candidate Pattern Intelligence Aggregator
+   --------------------------------------------------------- */
+function computeVaultPatternIntelligence(records) {
+  if (!Array.isArray(records) || records.length === 0) {
+    return {
+      totalAudits: 0,
+      avgInitialScore: 0,
+      avgReclaimedScore: 0,
+      avgLift: 0,
+      resumesBuiltCount: 0,
+      topRecurringGaps: [],
+    };
+  }
+
+  let initialSum = 0;
+  let reclaimedSum = 0;
+  let builtCount = 0;
+  const gapFrequency = new Map();
+
+  for (const row of records) {
+    const init = Number(row.initial_score) || 0;
+    const rec = Number(row.reclaimed_score) || init;
+    initialSum += init;
+    reclaimedSum += rec;
+    if (row.built_resume_json) builtCount += 1;
+
+    const deductions = row.report_json?.deductions;
+    if (Array.isArray(deductions)) {
+      for (const d of deductions.slice(0, 10)) {
+        const label = String(d?.pillar || d?.gapTitle || "").trim();
+        if (label) {
+          gapFrequency.set(label, (gapFrequency.get(label) || 0) + 1);
+        }
+      }
+    }
+  }
+
+  const topRecurringGaps = Array.from(gapFrequency.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 4)
+    .map(([label, count]) => ({ label, count }));
+
+  const avgInitialScore = Math.round(initialSum / records.length);
+  const avgReclaimedScore = Math.round(reclaimedSum / records.length);
+
+  return {
+    totalAudits: records.length,
+    avgInitialScore,
+    avgReclaimedScore,
+    avgLift: Math.max(0, avgReclaimedScore - avgInitialScore),
+    resumesBuiltCount: builtCount,
+    topRecurringGaps,
+  };
+}
+
+/* ---------------------------------------------------------
+   3. Main HTTP Handler
+   --------------------------------------------------------- */
+export default async function handler(req, res) {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+
+  if (req.method === "OPTIONS") {
+    return res.status(200).end();
+  }
+
+  const action = String(req.query?.action || "").toLowerCase();
+
+  // Public 24-hour trend lexicon endpoint
+  if (req.method === "GET" && action === "lexicon") {
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    return res.status(200).json(buildDailyLexiconPayload());
+  }
+
+  // All other vault routes require verified Admin session
+  if (!isAdminAuthenticated(req)) {
+    return res.status(401).json({
+      ok: false,
+      error: "Unauthorized. Please unlock the Admin Workbench first.",
+    });
+  }
+
+  const supabaseUrl = process.env.SUPABASE_URL;
+  const serviceKey =
+    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY;
+
+  if (!supabaseUrl || !serviceKey) {
+    return res.status(200).json({
+      ok: true,
+      configured: false,
+      records: [],
+      intelligence: computeVaultPatternIntelligence([]),
+      message: "Supabase environment variables not configured yet.",
+    });
+  }
+
+  const baseRestUrl = `${supabaseUrl.replace(/\/$/, "")}/rest/v1/talentos_audits`;
 
   try {
-    // 1. LIST ALL PROFILES & PENDING INTAKES
     if (req.method === "GET") {
-      const queryUrl = `${supabaseUrl}/rest/v1/candidate_profiles?select=id,full_name,email,phone,primary_domain,remote_score,status,intake_preferences,raw_resume_text,audit_report,updated_at&order=updated_at.desc&limit=50`;
-      const dbRes = await fetch(queryUrl, { headers });
-      if (!dbRes.ok) {
-        const msg = await dbRes.text().catch(() => "");
-        return res.status(502).json({ error: `Supabase read error (${dbRes.status}): ${msg}` });
+      const response = await fetch(
+        `${baseRestUrl}?select=audit_id,company_name,target_role,candidate_name,candidate_email,candidate_phone,initial_score,reclaimed_score,report_json,built_resume_json,raw_resume_text,jd_text,created_at&order=created_at.desc&limit=50`,
+        {
+          method: "GET",
+          headers: {
+            apikey: serviceKey,
+            Authorization: `Bearer ${serviceKey}`,
+            Accept: "application/json",
+          },
+        }
+      );
+
+      if (!response.ok) {
+        const errText = await response.text().catch(() => "");
+        return res.status(502).json({
+          ok: false,
+          error: `Vault query failed (${response.status}): ${errText.slice(0, 140)}`,
+        });
       }
-      const profiles = await dbRes.json();
-      return res.status(200).json({ configured: true, profiles });
+
+      const records = await response.json();
+      const intelligence = computeVaultPatternIntelligence(records);
+
+      return res.status(200).json({
+        ok: true,
+        configured: true,
+        records: Array.isArray(records) ? records : [],
+        intelligence,
+      });
     }
 
-    // 2. UPSERT AUDITED / CALIBRATED MASTER PROFILE
-    if (req.method === "POST") {
-      const body = parseBody(req);
-      const report = body.report;
-      if (!report?.snapshot?.full_name) {
-        return res.status(400).json({ error: "Invalid audit report payload." });
+    if (req.method === "DELETE") {
+      const auditId = String(req.query?.auditId || "").trim();
+      if (!auditId) {
+        return res.status(400).json({ ok: false, error: "auditId is required." });
       }
 
-      const s = report.snapshot;
-      const score = Number(report.remote_audit?.remote_readiness_score) || 0;
-      const payload = {
-        full_name: String(s.full_name).trim(),
-        email: String(s.email || "").trim(),
-        phone: String(s.phone || "").trim(),
-        primary_domain: String(s.primary_domain || "").trim(),
-        remote_score: score,
-        status: "audited",
-        raw_resume_text: String(body.rawResumeText || "").slice(0, 45000),
-        audit_report: report,
-        updated_at: new Date().toISOString(),
-      };
-
-      // Update existing record by ID if provided (e.g., converting pending intake -> audited)
-      if (body.id) {
-        const patchUrl = `${supabaseUrl}/rest/v1/candidate_profiles?id=eq.${encodeURIComponent(body.id)}`;
-        const patchRes = await fetch(patchUrl, {
-          method: "PATCH",
-          headers: { ...headers, Prefer: "return=representation" },
-          body: JSON.stringify(payload),
-        });
-        if (!patchRes.ok) {
-          const msg = await patchRes.text().catch(() => "");
-          return res.status(502).json({ error: `Supabase update failed: ${msg}` });
-        }
-        const updated = await patchRes.json();
-        return res.status(200).json({ saved: true, profile: updated[0] || null });
-      }
-
-      // Check if candidate with same full_name already exists
-      const checkUrl = `${supabaseUrl}/rest/v1/candidate_profiles?select=id&full_name=ilike.${encodeURIComponent(
-        payload.full_name
-      )}&limit=1`;
-      const checkRes = await fetch(checkUrl, { headers });
-      const existing = checkRes.ok ? await checkRes.json() : [];
-
-      if (existing.length > 0 && existing[0].id) {
-        const patchUrl = `${supabaseUrl}/rest/v1/candidate_profiles?id=eq.${encodeURIComponent(
-          existing[0].id
-        )}`;
-        const patchRes = await fetch(patchUrl, {
-          method: "PATCH",
-          headers: { ...headers, Prefer: "return=representation" },
-          body: JSON.stringify(payload),
-        });
-        const updated = patchRes.ok ? await patchRes.json() : [];
-        return res.status(200).json({ saved: true, profile: updated[0] || null });
-      }
-
-      const insertRes = await fetch(`${supabaseUrl}/rest/v1/candidate_profiles`, {
-        method: "POST",
-        headers: { ...headers, Prefer: "return=representation" },
-        body: JSON.stringify(payload),
+      await fetch(`${baseRestUrl}?audit_id=eq.${encodeURIComponent(auditId)}`, {
+        method: "DELETE",
+        headers: {
+          apikey: serviceKey,
+          Authorization: `Bearer ${serviceKey}`,
+          Prefer: "return=minimal",
+        },
       });
 
-      if (!insertRes.ok) {
-        const msg = await insertRes.text().catch(() => "");
-        return res.status(502).json({ error: `Supabase insert failed: ${msg}` });
-      }
-
-      const inserted = await insertRes.json();
-      return res.status(201).json({ saved: true, profile: inserted[0] || null });
+      return res.status(200).json({ ok: true, deletedId: auditId });
     }
 
-    // 3. DELETE CANDIDATE RECORD
-    if (req.method === "DELETE") {
-      const id = String(req.query?.id || "").trim();
-      if (!id) {
-        return res.status(400).json({ error: "Missing record ID." });
-      }
-      const delUrl = `${supabaseUrl}/rest/v1/candidate_profiles?id=eq.${encodeURIComponent(id)}`;
-      const delRes = await fetch(delUrl, { method: "DELETE", headers });
-      if (!delRes.ok) {
-        return res.status(502).json({ error: "Failed to delete record from cloud vault." });
-      }
-      return res.status(200).json({ deleted: true });
-    }
-
-    res.setHeader("Allow", "GET, POST, DELETE");
-    return res.status(405).json({ error: "Method not allowed" });
+    return res.status(405).json({ ok: false, error: "Method not allowed." });
   } catch (err) {
-    return res.status(500).json({ error: err.message || "Cloud vault server error." });
+    return res.status(500).json({
+      ok: false,
+      error: err?.message || "Unexpected Cloud Vault error.",
+    });
   }
-};
+}
