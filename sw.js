@@ -2,7 +2,7 @@
    TalentOS V2.1 — Service Worker (Network-First App Shell)
    ========================================================= */
 
-const CACHE_NAME = "talentos-shell-v2-2";
+const CACHE_NAME = "talentos-shell-v2-4";
 const APP_SHELL_FILES = [
   "/",
   "/index.html",
