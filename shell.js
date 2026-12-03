@@ -5,6 +5,8 @@
    ========================================================= */
 
 (function initTalentOSShell() {
+  "use strict";
+
   const MAX_BYTES = 10 * 1024 * 1024;
   const params = new URLSearchParams(window.location.search);
   const wantsAdmin =
@@ -41,39 +43,77 @@
   }
 
   function countWords(str) {
-    return str.trim().split(/\s+/).filter(Boolean).length;
+    return String(str || "").trim().split(/\s+/).filter(Boolean).length;
+  }
+
+  function setUrlAdminFlag(isAdmin) {
+    try {
+      const url = new URL(window.location.href);
+      if (isAdmin) {
+        url.searchParams.set("admin", "1");
+      } else {
+        url.searchParams.delete("admin");
+        url.hash = "";
+      }
+      window.history.replaceState({}, "", url.toString());
+    } catch (_) {}
   }
 
   /* ---------------------------------------------------------
      1. Router: Public Live Audit vs Admin Workbench
      --------------------------------------------------------- */
-  async function bootRouter() {
+  let intakeUIWired = false;
+  let authGateWired = false;
+  let adminUIWired = false;
+
+  function openPublicMode() {
+    const publicTop = document.getElementById("publicTopActions");
+    const adminTop = document.getElementById("adminTopActions");
+    const pinGate = document.getElementById("adminPinGate");
+    const adminView = document.getElementById("adminWorkbench");
+    const intakeView = document.getElementById("candidateIntakeView");
+    const reportSection = document.getElementById("reportSection");
+
+    window.TalentOSState.isPublicMode = true;
+    document.body.classList.add("public-mode");
+    document.body.setAttribute("data-mode", "public");
+    setUrlAdminFlag(false);
+
+    adminTop?.classList.add("hidden");
+    pinGate?.classList.add("hidden");
+    adminView?.classList.add("hidden");
+    reportSection?.classList.add("hidden");
+
+    publicTop?.classList.remove("hidden");
+    intakeView?.classList.remove("hidden");
+
+    if (!intakeUIWired) {
+      intakeUIWired = true;
+      initCandidateIntakeUI();
+    }
+  }
+
+  async function openAdminMode() {
     const subtitle = document.getElementById("brandSubtitle");
     const publicTop = document.getElementById("publicTopActions");
     const adminTop = document.getElementById("adminTopActions");
     const pinGate = document.getElementById("adminPinGate");
     const adminView = document.getElementById("adminWorkbench");
     const intakeView = document.getElementById("candidateIntakeView");
-
-    if (!wantsAdmin) {
-      window.TalentOSState.isPublicMode = true;
-       document.body.classList.add("public-mode");
-      subtitle.textContent = "Global Remote Fit Intelligence";
-      publicTop.classList.remove("hidden");
-      intakeView.classList.remove("hidden");
-      initCandidateIntakeUI();
-
-      const openAdminBtn = document.getElementById("openAdminBtn");
-      if (openAdminBtn) {
-        openAdminBtn.addEventListener("click", () => {
-          window.location.search = "?admin=1";
-        });
-      }
-      return;
-    }
+    const reportSection = document.getElementById("reportSection");
 
     window.TalentOSState.isPublicMode = false;
-    subtitle.textContent = "Engine 01 · Admin Workbench";
+    document.body.classList.remove("public-mode");
+    document.body.setAttribute("data-mode", "admin");
+    setUrlAdminFlag(true);
+
+    if (subtitle) {
+      subtitle.textContent = "Engine 01 · Admin Workbench";
+    }
+
+    publicTop?.classList.add("hidden");
+    intakeView?.classList.add("hidden");
+    reportSection?.classList.add("hidden");
 
     try {
       const res = await fetch("/api/auth", {
@@ -84,18 +124,46 @@
         const data = await res.json().catch(() => ({}));
         if (data.authenticated) {
           window.TalentOSState.authenticated = true;
-          adminTop.classList.remove("hidden");
-          adminView.classList.remove("hidden");
-          initAdminWorkbenchUI();
+          pinGate?.classList.add("hidden");
+          adminTop?.classList.remove("hidden");
+          adminView?.classList.remove("hidden");
+          if (!adminUIWired) {
+            adminUIWired = true;
+            initAdminWorkbenchUI();
+          } else if (typeof window.loadTalentOSVault === "function") {
+            window.loadTalentOSVault();
+          }
           return;
         }
       }
-    } catch {
+    } catch (_) {
       // Fall through to passcode gate
     }
 
-    pinGate.classList.remove("hidden");
-    initAuthGateUI(pinGate, adminTop, adminView);
+    adminTop?.classList.add("hidden");
+    adminView?.classList.add("hidden");
+    pinGate?.classList.remove("hidden");
+
+    if (!authGateWired && pinGate) {
+      authGateWired = true;
+      initAuthGateUI(pinGate, adminTop, adminView);
+    }
+  }
+
+  async function bootRouter() {
+    const openAdminBtn = document.getElementById("openAdminBtn");
+    if (openAdminBtn && !openAdminBtn.dataset.wired) {
+      openAdminBtn.dataset.wired = "1";
+      openAdminBtn.addEventListener("click", () => {
+        openAdminMode();
+      });
+    }
+
+    if (!wantsAdmin) {
+      openPublicMode();
+    } else {
+      await openAdminMode();
+    }
   }
 
   function initAuthGateUI(pinGate, adminTop, adminView) {
@@ -108,22 +176,22 @@
 
     if (backBtn) {
       backBtn.addEventListener("click", () => {
-        window.location.href = window.location.pathname;
+        openPublicMode();
       });
     }
 
     async function handleVerify() {
       hideAlert(errEl);
-      const passcode = (pinInput.value || "").trim();
+      const passcode = (pinInput?.value || "").trim();
       if (passcode.length < 4) {
         showAlert(errEl, "Enter your Admin Passcode.", "error");
         return;
       }
 
       try {
-        submitBtn.disabled = true;
-        spinner.classList.remove("hidden");
-        btnLabel.textContent = "Verifying with Server...";
+        if (submitBtn) submitBtn.disabled = true;
+        spinner?.classList.remove("hidden");
+        if (btnLabel) btnLabel.textContent = "Verifying with Server...";
 
         const res = await fetch("/api/auth", {
           method: "POST",
@@ -134,27 +202,33 @@
 
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.authenticated) {
-          pinInput.value = "";
+          if (pinInput) pinInput.value = "";
           showAlert(errEl, data.error || "Invalid Admin Passcode.", "error");
           return;
         }
 
         window.TalentOSState.authenticated = true;
-        pinGate.classList.add("hidden");
-        adminTop.classList.remove("hidden");
-        adminView.classList.remove("hidden");
-        initAdminWorkbenchUI();
-      } catch {
+        pinGate?.classList.add("hidden");
+        adminTop?.classList.remove("hidden");
+        adminView?.classList.remove("hidden");
+
+        if (!adminUIWired) {
+          adminUIWired = true;
+          initAdminWorkbenchUI();
+        } else if (typeof window.loadTalentOSVault === "function") {
+          window.loadTalentOSVault();
+        }
+      } catch (_) {
         showAlert(errEl, "Unable to reach authentication server.", "error");
       } finally {
-        submitBtn.disabled = false;
-        spinner.classList.add("hidden");
-        btnLabel.textContent = "Verify & Unlock";
+        if (submitBtn) submitBtn.disabled = false;
+        spinner?.classList.add("hidden");
+        if (btnLabel) btnLabel.textContent = "Verify & Unlock";
       }
     }
 
-    submitBtn.addEventListener("click", handleVerify);
-    pinInput.addEventListener("keydown", (e) => {
+    submitBtn?.addEventListener("click", handleVerify);
+    pinInput?.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
         e.preventDefault();
         handleVerify();
@@ -187,7 +261,7 @@
       analyzeBtn: document.getElementById("analyzeBtn"),
     };
 
-    els.copyIntakeLinkBtn.addEventListener("click", async () => {
+    els.copyIntakeLinkBtn?.addEventListener("click", async () => {
       const publicUrl = `${window.location.origin}${window.location.pathname}`;
       if (navigator.clipboard && window.isSecureContext) {
         await navigator.clipboard.writeText(publicUrl);
@@ -200,17 +274,19 @@
       }, 2000);
     });
 
-    els.lockAppBtn.addEventListener("click", async () => {
+    els.lockAppBtn?.addEventListener("click", async () => {
       await fetch("/api/auth", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "same-origin",
         body: JSON.stringify({ action: "logout" }),
       }).catch(() => {});
-      window.location.href = window.location.pathname;
+      window.TalentOSState.authenticated = false;
+      openPublicMode();
     });
 
     function updateAnalyzeReadiness() {
+      if (!els.analyzeBtn) return;
       const hasInput =
         window.TalentOSState.inputMode === "file"
           ? Boolean(window.TalentOSState.selectedFile)
@@ -223,17 +299,17 @@
     function switchInputTab(mode) {
       window.TalentOSState.inputMode = mode;
       const isFile = mode === "file";
-      els.tabFileBtn.classList.toggle("active", isFile);
-      els.tabFileBtn.setAttribute("aria-selected", String(isFile));
-      els.tabTextBtn.classList.toggle("active", !isFile);
-      els.tabTextBtn.setAttribute("aria-selected", String(!isFile));
-      els.fileInputPanel.classList.toggle("hidden", !isFile);
-      els.textInputPanel.classList.toggle("hidden", isFile);
+      els.tabFileBtn?.classList.toggle("active", isFile);
+      els.tabFileBtn?.setAttribute("aria-selected", String(isFile));
+      els.tabTextBtn?.classList.toggle("active", !isFile);
+      els.tabTextBtn?.setAttribute("aria-selected", String(!isFile));
+      els.fileInputPanel?.classList.toggle("hidden", !isFile);
+      els.textInputPanel?.classList.toggle("hidden", isFile);
       updateAnalyzeReadiness();
     }
 
-    els.tabFileBtn.addEventListener("click", () => switchInputTab("file"));
-    els.tabTextBtn.addEventListener("click", () => switchInputTab("text"));
+    els.tabFileBtn?.addEventListener("click", () => switchInputTab("file"));
+    els.tabTextBtn?.addEventListener("click", () => switchInputTab("text"));
 
     function handleFile(file) {
       hideAlert(els.statusBanner);
@@ -241,49 +317,51 @@
       const lower = file.name.toLowerCase();
       if (!lower.endsWith(".pdf") && !lower.endsWith(".docx")) {
         showAlert(els.statusBanner, "Only .pdf or .docx files are supported.", "error");
-        els.fileInput.value = "";
+        if (els.fileInput) els.fileInput.value = "";
         return;
       }
       if (file.size > MAX_BYTES) {
         showAlert(els.statusBanner, "File exceeds 10 MB limit.", "error");
-        els.fileInput.value = "";
+        if (els.fileInput) els.fileInput.value = "";
         return;
       }
       window.TalentOSState.selectedFile = file;
       const isPdf = lower.endsWith(".pdf");
-      els.fileTypeBadge.textContent = isPdf ? "PDF" : "DOCX";
-      els.fileTypeBadge.className = `file-ext ${isPdf ? "ext-pdf" : "ext-docx"}`;
-      els.fileName.textContent = file.name;
-      els.fileMeta.textContent = `${formatBytes(file.size)} · Ready`;
-      els.dropZone.classList.add("hidden");
-      els.filePreviewCard.classList.remove("hidden");
+      if (els.fileTypeBadge) {
+        els.fileTypeBadge.textContent = isPdf ? "PDF" : "DOCX";
+        els.fileTypeBadge.className = `file-ext ${isPdf ? "ext-pdf" : "ext-docx"}`;
+      }
+      if (els.fileName) els.fileName.textContent = file.name;
+      if (els.fileMeta) els.fileMeta.textContent = `${formatBytes(file.size)} · Ready`;
+      els.dropZone?.classList.add("hidden");
+      els.filePreviewCard?.classList.remove("hidden");
       updateAnalyzeReadiness();
     }
 
-    els.fileInput.addEventListener("change", (e) => handleFile(e.target.files[0]));
-    els.removeFileBtn.addEventListener("click", () => {
+    els.fileInput?.addEventListener("change", (e) => handleFile(e.target.files?.[0]));
+    els.removeFileBtn?.addEventListener("click", () => {
       window.TalentOSState.selectedFile = null;
-      els.fileInput.value = "";
-      els.filePreviewCard.classList.add("hidden");
-      els.dropZone.classList.remove("hidden");
+      if (els.fileInput) els.fileInput.value = "";
+      els.filePreviewCard?.classList.add("hidden");
+      els.dropZone?.classList.remove("hidden");
       updateAnalyzeReadiness();
     });
 
-    els.pastedResumeInput.addEventListener("input", (e) => {
+    els.pastedResumeInput?.addEventListener("input", (e) => {
       const val = e.target.value;
       window.TalentOSState.pastedText = val;
-      els.pastedWordCount.textContent = `${countWords(val)} words`;
+      if (els.pastedWordCount) els.pastedWordCount.textContent = `${countWords(val)} words`;
       updateAnalyzeReadiness();
     });
 
-    els.clearPasteBtn.addEventListener("click", () => {
-      els.pastedResumeInput.value = "";
+    els.clearPasteBtn?.addEventListener("click", () => {
+      if (els.pastedResumeInput) els.pastedResumeInput.value = "";
       window.TalentOSState.pastedText = "";
-      els.pastedWordCount.textContent = "0 words";
+      if (els.pastedWordCount) els.pastedWordCount.textContent = "0 words";
       updateAnalyzeReadiness();
     });
 
-    els.analyzeBtn.addEventListener("click", () => {
+    els.analyzeBtn?.addEventListener("click", () => {
       if (typeof window.runTalentOSPipeline === "function") {
         window.runTalentOSPipeline();
       }
@@ -319,54 +397,59 @@
     function switchIntakeTab(mode) {
       window.TalentOSState.intakeInputMode = mode;
       const isFile = mode === "file";
-      els.tabFileBtn.classList.toggle("active", isFile);
-      els.tabFileBtn.setAttribute("aria-selected", String(isFile));
-      els.tabTextBtn.classList.toggle("active", !isFile);
-      els.tabTextBtn.setAttribute("aria-selected", String(!isFile));
-      els.filePanel.classList.toggle("hidden", !isFile);
-      els.textPanel.classList.toggle("hidden", isFile);
+      els.tabFileBtn?.classList.toggle("active", isFile);
+      els.tabFileBtn?.setAttribute("aria-selected", String(isFile));
+      els.tabTextBtn?.classList.toggle("active", !isFile);
+      els.tabTextBtn?.setAttribute("aria-selected", String(!isFile));
+      els.filePanel?.classList.toggle("hidden", !isFile);
+      els.textPanel?.classList.toggle("hidden", isFile);
+      if (!isFile) {
+        setTimeout(() => els.pasteInput?.focus(), 40);
+      }
     }
 
-    els.tabFileBtn.addEventListener("click", () => switchIntakeTab("file"));
-    els.tabTextBtn.addEventListener("click", () => switchIntakeTab("text"));
+    els.tabFileBtn?.addEventListener("click", () => switchIntakeTab("file"));
+    els.tabTextBtn?.addEventListener("click", () => switchIntakeTab("text"));
 
-    els.fileInput.addEventListener("change", (e) => {
-      const file = e.target.files[0];
+    els.fileInput?.addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
       hideAlert(els.banner);
       if (!file) return;
       const lower = file.name.toLowerCase();
       if (!lower.endsWith(".pdf") && !lower.endsWith(".docx")) {
         showAlert(els.banner, "Please upload a .pdf or .docx file only.", "error");
-        els.fileInput.value = "";
+        if (els.fileInput) els.fileInput.value = "";
         return;
       }
       if (file.size > MAX_BYTES) {
         showAlert(els.banner, "File must be under 10 MB.", "error");
-        els.fileInput.value = "";
+        if (els.fileInput) els.fileInput.value = "";
         return;
       }
       window.TalentOSState.intakeFile = file;
       const isPdf = lower.endsWith(".pdf");
-      els.fileBadge.textContent = isPdf ? "PDF" : "DOCX";
-      els.fileBadge.className = `file-ext ${isPdf ? "ext-pdf" : "ext-docx"}`;
-      els.fileName.textContent = file.name;
-      els.fileMeta.textContent = `${formatBytes(file.size)} · Ready`;
-      els.dropZone.classList.add("hidden");
-      els.filePreview.classList.remove("hidden");
+      if (els.fileBadge) {
+        els.fileBadge.textContent = isPdf ? "PDF" : "DOCX";
+        els.fileBadge.className = `file-ext ${isPdf ? "ext-pdf" : "ext-docx"}`;
+      }
+      if (els.fileName) els.fileName.textContent = file.name;
+      if (els.fileMeta) els.fileMeta.textContent = `${formatBytes(file.size)} · Ready`;
+      els.dropZone?.classList.add("hidden");
+      els.filePreview?.classList.remove("hidden");
     });
 
-    els.removeFileBtn.addEventListener("click", () => {
+    els.removeFileBtn?.addEventListener("click", () => {
       window.TalentOSState.intakeFile = null;
-      els.fileInput.value = "";
-      els.filePreview.classList.add("hidden");
-      els.dropZone.classList.remove("hidden");
+      if (els.fileInput) els.fileInput.value = "";
+      els.filePreview?.classList.add("hidden");
+      els.dropZone?.classList.remove("hidden");
     });
 
-    els.pasteInput.addEventListener("input", (e) => {
-      els.pasteCount.textContent = `${countWords(e.target.value)} words`;
+    els.pasteInput?.addEventListener("input", (e) => {
+      if (els.pasteCount) els.pasteCount.textContent = `${countWords(e.target.value)} words`;
     });
 
-    els.submitBtn.addEventListener("click", () => {
+    els.submitBtn?.addEventListener("click", () => {
       if (typeof window.submitTalentOSCandidateIntake === "function") {
         window.submitTalentOSCandidateIntake();
       }
