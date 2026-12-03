@@ -375,3 +375,37 @@
 
   bootRouter();
 })();
+/* =========================================================
+   Segment 1 Boot Guard: Smooth Splash Reveal & UI Fail-Safe
+   ========================================================= */
+(function initSmoothBootReveal() {
+  const isAdmin = new URLSearchParams(window.location.search).get("admin") === "1";
+  document.body.setAttribute("data-mode", isAdmin ? "admin" : "public");
+
+  const brandTag = document.querySelector(".brand-tag");
+  if (brandTag && !isAdmin) {
+    brandTag.textContent = "Remote Career Intelligence";
+  }
+
+  if (!isAdmin) {
+    const publicActions = document.getElementById("publicTopActions");
+    if (publicActions) publicActions.classList.remove("hidden");
+
+    const mainEl = document.querySelector("main");
+    if (mainEl) {
+      mainEl.classList.remove("hidden");
+      const firstSection = mainEl.querySelector("section, .card");
+      if (firstSection) firstSection.classList.remove("hidden");
+    }
+  }
+
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      const splash = document.getElementById("bootSplash");
+      if (splash) {
+        splash.classList.add("is-ready");
+        setTimeout(() => splash.remove(), 420);
+      }
+    });
+  });
+})();
