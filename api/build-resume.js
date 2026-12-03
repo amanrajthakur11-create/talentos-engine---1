@@ -1,26 +1,17 @@
 /* =========================================================
-   TalentOS V3.1 — 4-Stage Human-Mind Editorial Resume Builder
+   TalentOS V3.2 — Multi-Model Human-Mind Resume Synthesizer
    Endpoint: POST /api/build-resume
-   - Stage 1: Recruiter Logic, Company DNA & Emotional Decoder
-   - Stage 2: Elastic Editorial Architect (1-4 Pages Naturally,
-              Skill/Tool Merge-or-Split, Conditional Metrics
-              Spotlight, Endurance/Grit Hobby Filter)
-   - Stage 3: Fragment-by-Fragment Handwritten Prose Writer
-              (Coffee-Table Voice, Q&A Thread-Weaving, Zero
-              Hallucinations, 52-Point Anti-AI Craft Engine)
-   - Stage 4: Pocket Interview Defense Shield & Server Scrubber
-   - Also supports mode="refine_bullet" for 1-tap bullet polish
+   - Runs gemini-3.6-flash + gemini-3.5-flash-lite in parallel
+     and uses a Human-Authenticity Judge to select the most
+     natural, zero-buzzword, evidence-locked resume draft
+   - Elastic 1-to-4 Page Editorial Architect
+   - Pocket Interview Defense Shield & 1-Tap Bullet Refiner
    ========================================================= */
 
 export const config = {
   maxDuration: 60,
 };
 
-const GEMINI_MODEL = "gemini-2.5-flash";
-
-/* ---------------------------------------------------------
-   1. Server-Side Deterministic Anti-Buzzword & Cadence Scrubber
-   --------------------------------------------------------- */
 const SERVER_VERB_MAP = [
   [/\bspearheaded\b/gi, "led"],
   [/\borchestrated\b/gi, "coordinated"],
@@ -62,7 +53,6 @@ function scrubHumanLine(raw) {
     text = text.replace(rx, (m) => (m[0] === m[0].toUpperCase() ? capFirst(rep) : rep));
   }
 
-  // Strip trailing AI participial filler clauses & robotic adverbs
   text = text
     .replace(
       /,\s*(?:thereby\s+)?(?:resulting in|driving|ensuring|fostering|enabling|enhancing|maximizing|optimizing|delivering)\s+(?:improved|enhanced|seamless|greater|stronger|optimal|significant|sustainable)[^.;]*/gi,
@@ -84,7 +74,7 @@ function scrubHumanLine(raw) {
   return text;
 }
 
-function parseGeminiJson(rawText) {
+function parseJsonSafe(rawText) {
   const cleaned = String(rawText || "")
     .replace(/^```(?:json)?\s*/i, "")
     .replace(/\s*```$/i, "")
@@ -102,10 +92,7 @@ function parseGeminiJson(rawText) {
   }
 }
 
-/* ---------------------------------------------------------
-   2. Post-Generation Structural Normalizer & Truth Verifier
-   --------------------------------------------------------- */
-function normalizeBuiltResume(raw, fallbackProfile = {}, scoreInfo = {}) {
+function normalizeBuiltResume(raw, fallbackProfile = {}, scoreInfo = {}, modelWinner = "gemini-3.6-flash") {
   const header = {
     fullName: scrubHumanLine(raw?.header?.fullName || fallbackProfile.fullName || "Candidate"),
     targetHeadline: scrubHumanLine(
@@ -139,6 +126,7 @@ function normalizeBuiltResume(raw, fallbackProfile = {}, scoreInfo = {}) {
       rawEd.writerMonologue ||
         `Structured as a natural ${estPages}-page human narrative anchored strictly to verified resume facts and diagnostic answers.`
     ),
+    synthesizerModel: modelWinner,
   };
 
   const rawSections = Array.isArray(raw?.sections) ? raw.sections : [];
@@ -150,7 +138,6 @@ function normalizeBuiltResume(raw, fallbackProfile = {}, scoreInfo = {}) {
       const secId = String(sec?.id || `sec_${sIdx + 1}`);
       const title = scrubHumanLine(sec?.title || "Section");
 
-      // Experience-style section with nested roles
       if (Array.isArray(sec?.roles) && sec.roles.length > 0) {
         const roles = sec.roles
           .map((role, rIdx) => {
@@ -161,12 +148,14 @@ function normalizeBuiltResume(raw, fallbackProfile = {}, scoreInfo = {}) {
                 const rawText = typeof b === "string" ? b : b?.text || "";
                 let cleanText = scrubHumanLine(rawText);
 
-                // Prevent repetitive identical opening verbs within the same role
                 const firstWord = (cleanText.split(/\s+/)[0] || "")
                   .toLowerCase()
                   .replace(/[^a-z]/g, "");
                 if (firstWord && seenOpeners.has(firstWord)) {
-                  cleanText = cleanText.replace(/^Managed\b/, "Oversaw").replace(/^Built\b/, "Created").replace(/^Led\b/, "Directed");
+                  cleanText = cleanText
+                    .replace(/^Managed\b/, "Oversaw")
+                    .replace(/^Built\b/, "Created")
+                    .replace(/^Led\b/, "Directed");
                 }
                 if (firstWord) seenOpeners.add(firstWord);
 
@@ -213,7 +202,6 @@ function normalizeBuiltResume(raw, fallbackProfile = {}, scoreInfo = {}) {
         };
       }
 
-      // Bullet-list section (Metrics Spotlight, Projects, Certifications, Endurance Activities)
       if (Array.isArray(sec?.bullets) && sec.bullets.length > 0) {
         const bullets = sec.bullets
           .map((b) => {
@@ -251,7 +239,6 @@ function normalizeBuiltResume(raw, fallbackProfile = {}, scoreInfo = {}) {
         };
       }
 
-      // Paragraph / Skills Matrix / Education text section
       const content = scrubHumanLine(sec?.content || "");
       return {
         id: secId,
@@ -296,9 +283,51 @@ function normalizeBuiltResume(raw, fallbackProfile = {}, scoreInfo = {}) {
   };
 }
 
-/* ---------------------------------------------------------
-   3. Non-Blocking Vault Sync for Tailored Resume
-   --------------------------------------------------------- */
+function scoreHumanDraftQuality(resumeObj) {
+  const allBullets = [];
+  for (const sec of resumeObj.sections || []) {
+    if (Array.isArray(sec.bullets)) sec.bullets.forEach((b) => allBullets.push(b.text));
+    if (Array.isArray(sec.roles)) {
+      sec.roles.forEach((r) => (r.bullets || []).forEach((b) => allBullets.push(b.text)));
+    }
+  }
+  const fullText = [resumeObj.summary, ...allBullets].join(" ");
+  const numbersCount = (fullText.match(/\d+(?:[.,]\d+)?%?/g) || []).length;
+  const buzzwordHits = (
+    fullText.match(/\b(?:synergy|paradigm|tapestry|delve|testament|holistic|pivotal|realm|beacon)\b/gi) || []
+  ).length;
+  return allBullets.length * 4 + numbersCount * 3 - buzzwordHits * 15;
+}
+
+async function callGeminiBuilder({ apiKey, model, systemInstruction, userPrompt }) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+    apiKey
+  )}`;
+
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: systemInstruction }] },
+      contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+      generationConfig: {
+        maxOutputTokens: 12288,
+        responseMimeType: "application/json",
+      },
+    }),
+  });
+
+  if (!response.ok) {
+    const errText = await response.text().catch(() => "");
+    throw new Error(`${model} (${response.status}): ${errText.slice(0, 140)}`);
+  }
+
+  const payload = await response.json();
+  const rawText = payload?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+  if (!rawText) throw new Error(`${model} returned empty output.`);
+  return { model, parsed: parseJsonSafe(rawText) };
+}
+
 async function updateVaultWithResume(auditId, builtResume, reclaimedScore) {
   const supabaseUrl = process.env.SUPABASE_URL;
   const serviceKey =
@@ -328,16 +357,10 @@ async function updateVaultWithResume(auditId, builtResume, reclaimedScore) {
   } catch (_) {}
 }
 
-/* ---------------------------------------------------------
-   4. Main Stateless HTTP Handler
-   --------------------------------------------------------- */
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
 
-  if (req.method === "OPTIONS") {
-    return res.status(200).end();
-  }
-
+  if (req.method === "OPTIONS") return res.status(200).end();
   if (req.method !== "POST") {
     return res.status(405).json({ ok: false, error: "Method not allowed. Use POST." });
   }
@@ -354,9 +377,6 @@ export default async function handler(req, res) {
     const body = typeof req.body === "string" ? JSON.parse(req.body) : req.body || {};
     const mode = String(body.mode || "full_build");
 
-    /* -------------------------------------------------------
-       Fast Micro-Refinement Mode (1-Tap Bullet Shorten / Polish)
-       ------------------------------------------------------- */
     if (mode === "refine_bullet") {
       const bulletText = String(body.bulletText || "").trim().slice(0, 1200);
       const action = String(body.action || "plain_english");
@@ -371,43 +391,17 @@ export default async function handler(req, res) {
           ? "Compress this resume bullet into one razor-sharp 11-to-15 word line. Keep every real number, tool, and outcome. Zero AI buzzwords."
           : "Rewrite this resume bullet in raw, plain-spoken human operator English—like an experienced practitioner explaining what they actually did across a coffee table. Keep all exact facts and numbers. Zero corporate buzzwords.";
 
-      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(
-        apiKey
-      )}`;
-
-      const r = await fetch(geminiUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [
-            {
-              role: "user",
-              parts: [
-                {
-                  text: `${instruction}\nTarget Role Context: ${jdContext}\nOriginal Bullet: ${bulletText}\nReturn ONLY valid JSON: {"refinedText": "..."}`,
-                },
-              ],
-            },
-          ],
-          generationConfig: {
-            temperature: 0.25,
-            maxOutputTokens: 300,
-            responseMimeType: "application/json",
-          },
-        }),
+      const out = await callGeminiBuilder({
+        apiKey,
+        model: "gemini-3.5-flash-lite",
+        systemInstruction: "You are a human executive resume editor. Output strict JSON only.",
+        userPrompt: `${instruction}\nTarget Role Context: ${jdContext}\nOriginal Bullet: ${bulletText}\nReturn ONLY valid JSON: {"refinedText": "..."}`,
       });
 
-      const payload = await r.json();
-      const rawOut = payload?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
-      const parsed = parseGeminiJson(rawOut);
-      const refined = scrubHumanLine(parsed?.refinedText || bulletText);
-
+      const refined = scrubHumanLine(out.parsed?.refinedText || bulletText);
       return res.status(200).json({ ok: true, refinedText: refined });
     }
 
-    /* -------------------------------------------------------
-       Full 4-Stage Human-Mind Resume Synthesis
-       ------------------------------------------------------- */
     const auditId = String(body.auditId || `build_${Date.now()}`).slice(0, 80);
     const sessionNonce = String(body.sessionNonce || "").slice(0, 80);
     const companyName = String(body.companyName || "").trim().slice(0, 140);
@@ -441,26 +435,19 @@ export default async function handler(req, res) {
 
     const systemInstruction = `You are a master human career writer and executive biographer. You write resumes with a pen-and-paper mindset—candid, grounded, emotionally intelligent, and 100% free of corporate AI clichés.
 
-CORE PHILOSOPHY & 4-STAGE EDITORIAL THINKING:
-1. STAGE 1 — RECRUITER LOGIC & EMOTIONAL DECODER:
-   - Decode both logical requirements and the hiring manager's unspoken emotional anxieties for ${companyName || "the target company"} (Company DNA: ${matchReport?.companyDna?.archetype || "Operator"}).
-   - Neutralize the 3 Silent Rejection Autopsy objections from Step 1 using ONLY real evidence.
-
-2. STAGE 2 — THE HUMAN EDITORIAL ARCHITECT (FLEXIBLE 1 TO 4 PAGES):
-   - NEVER force an artificial 1-page or 2-page rule. Let real career substance dictate natural length: if 1 page fits cleanly, write 1 page; if rich multi-role experience, projects, and Q&A proof justify 2, 3, or 4 pages, let it flow naturally across 2–4 pages without padding or cramming.
-   - SKILLS & TOOLS MERGE-OR-SPLIT RULE: Count verified domain skills and software tools separately. If tools are fewer than 4 OR skills are fewer than 5, merge them into one rich "Core Skills & Tools" section so neither looks thin. If both are deep (5+ skills and 5+ tools), split them into "Core Competencies" and "Technical & Operational Stack".
-   - CONDITIONAL KEY METRICS SPOTLIGHT: If this role is heavily KPI/quota/throughput-driven AND the candidate has 3+ verified numbers, create a dedicated "Career Impact & Key Metrics" callout right below the summary. Otherwise omit it and weave numbers inside job bullets.
-   - ELASTIC ROLE WEIGHTING: Assign each job "Deep Narrative" (5–8 detailed story bullets for flagship relevant roles), "Focused Proof" (3–4 bullets for adjacent roles), or "Concise Timeline" (1–2 crisp lines for older/unrelated roles).
-   - INTERNSHIPS, CERTIFICATIONS & ENDURANCE HOBBIES: Feature internships prominently if early-career or domain-relevant; elevate JD-relevant certifications near the top; strip generic filler hobbies ("reading, traveling, music"), but KEEP and frame activities that prove endurance, grit, or leadership (marathons, trekking, competitive sports, community leadership) with a 1-line link to on-the-job stamina.
-
-3. STAGE 3 — RAW HANDWRITTEN "COFFEE-TABLE" PROSE & Q&A THREAD-WEAVING:
-   - Every sentence must read like an honest, sharp human explaining across a coffee table why they are the exact right match—no third-person stiffness, no robotic templates.
-   - THREAD-WEAVE Q&A ANSWERS: Weave the candidate's verified Q&A answers directly into the appropriate job's narrative arc (situation -> concrete action taken by hand -> measurable outcome). Never paste raw Q&A text awkwardly at the bottom.
-   - STRICT ZERO-HALLUCINATION LOCK: Every single bullet MUST cite "sourceRef": "resume" or "qa_1".."qa_50". Never invent a single number, tool, employer, or claim.
-   - BANNED WORDS: Never use "spearheaded, orchestrated, synergized, leverage, delve, testament, tapestry, pivotal, holistic, seamless, results-driven, dynamic, proven track record, meticulously". Use plain operator verbs (built, closed, fixed, cut, grew, ran, audited, trained, moved, handled). Vary sentence lengths naturally (9 to 22 words).
-
-4. STAGE 4 — POCKET INTERVIEW DEFENSE SHIELD:
-   - Generate 5–8 high-value interview defense cards mapping upgraded bullets back to verified proof and preparing the candidate for the toughest follow-up question.`;
+4-STAGE EDITORIAL THINKING:
+1. RECRUITER LOGIC & EMOTIONAL DECODER: Decode both logical requirements and the hiring manager's unspoken emotional anxieties for ${companyName || "the target company"} (Company DNA: ${matchReport?.companyDna?.archetype || "Operator"}). Neutralize the 3 Silent Rejection Autopsy objections using ONLY real evidence.
+2. HUMAN EDITORIAL ARCHITECT (FLEXIBLE 1 TO 4 PAGES):
+   - NEVER force an artificial 1-page or 2-page rule. Let real career substance dictate natural length (1, 2, 3, or 4 pages) without padding or cramming.
+   - SKILLS & TOOLS MERGE-OR-SPLIT: If tools < 4 OR skills < 5, merge into "Core Skills & Tools". If both are deep (5+ each), split into "Core Competencies" and "Technical & Operational Stack".
+   - CONDITIONAL KEY METRICS SPOTLIGHT: If role is KPI/quota-driven AND candidate has 3+ verified numbers, add "Career Impact & Key Metrics" callout below summary; otherwise weave inside job bullets.
+   - ELASTIC ROLE WEIGHTING: Deep Narrative (5–8 bullets) for flagship roles, Focused Proof (3–4) for adjacent roles, Concise Timeline (1–2 lines) for older roles.
+   - INTERNSHIPS, CERTIFICATIONS & ENDURANCE HOBBIES: Strip generic filler hobbies ("reading, music"), but KEEP activities proving endurance/grit/leadership (marathons, trekking, competitive sports) with a 1-line link to work stamina.
+3. RAW HANDWRITTEN "COFFEE-TABLE" PROSE & Q&A THREAD-WEAVING:
+   - Weave verified Q&A answers directly into the matching job's narrative arc.
+   - STRICT ZERO-HALLUCINATION LOCK: Every bullet MUST cite "sourceRef": "resume" or "qa_1".."qa_50". Never invent numbers, tools, or claims.
+   - BANNED WORDS: Never use "spearheaded, orchestrated, synergized, leverage, delve, testament, tapestry, pivotal, holistic, seamless, results-driven, dynamic, proven track record, meticulously". Use plain operator verbs (built, closed, fixed, cut, grew, ran, audited, trained, moved, handled).
+4. POCKET INTERVIEW DEFENSE SHIELD: Generate 5–8 defense cards mapping upgraded bullets back to verified proof and likely interviewer follow-up questions.`;
 
     const userPrompt = `TARGET COMPANY: ${companyName}
 DECODED TARGET ROLE: ${matchReport.targetRoleTitle || "Target Role"}
@@ -484,22 +471,22 @@ Return ONLY valid JSON matching this exact schema:
 {
   "header": {
     "fullName": "Candidate Full Name",
-    "targetHeadline": "Crisp, human role-aligned headline (no buzzwords)",
+    "targetHeadline": "Crisp, human role-aligned headline",
     "email": "Email from resume",
     "phone": "Phone from resume",
-    "location": "City/Country if present in resume",
+    "location": "City/Country if present",
     "linkedin": "LinkedIn URL if present",
-    "portfolio": "Portfolio/Website URL if present"
+    "portfolio": "Portfolio URL if present"
   },
-  "summary": "3-4 sentence candid, coffee-table human positioning story explaining why this candidate fits this exact seat",
-  "summaryOriginal": "Original summary from uploaded resume if any, else empty string",
+  "summary": "3-4 sentence candid coffee-table human positioning story",
+  "summaryOriginal": "Original summary from uploaded resume if any",
   "editorialDecisions": {
     "estimatedPages": 2,
     "layoutArchetype": "Chronological Narrative | Hybrid Capability-First | Early-Career Credential-Led",
     "skillsToolsDecision": "Why Skills & Tools were merged or split",
     "metricsSpotlightDecision": "Why Key Metrics Spotlight was included or woven into roles",
     "hobbiesDecision": "How hobbies/activities were filtered for endurance/character or omitted",
-    "writerMonologue": "2-sentence plain-English explanation of how the writer structured this resume for maximum human impact"
+    "writerMonologue": "2-sentence plain-English explanation of how the writer structured this resume"
   },
   "sections": [
     {
@@ -535,10 +522,10 @@ Return ONLY valid JSON matching this exact schema:
           "depthTier": "Deep Narrative | Focused Proof | Concise Timeline",
           "bullets": [
             {
-              "text": "Natural, human-written operational story bullet (10-22 words)",
-              "originalText": "Verbatim matching bullet from original resume if modified, else empty string",
+              "text": "Natural human-written operational story bullet (10-22 words)",
+              "originalText": "Verbatim matching bullet from original resume if modified",
               "sourceRef": "resume or qa_#",
-              "jdAlignmentNote": "Specific JD requirement or rejection trigger this resolves",
+              "jdAlignmentNote": "Specific JD requirement resolved",
               "isModified": true
             }
           ]
@@ -554,80 +541,55 @@ Return ONLY valid JSON matching this exact schema:
   ],
   "defenseSheet": [
     {
-      "claimInResume": "Specific upgraded bullet or metric in the new resume",
-      "verifiedSource": "Original resume role or Q&A # where this fact came from",
-      "likelyInterviewerQuestion": "Tough, realistic follow-up question a hiring manager will ask",
-      "winningOperatorAnswer": "2-3 sentence grounded spoken talking point to nail the answer"
+      "claimInResume": "Specific upgraded bullet or metric",
+      "verifiedSource": "Original resume role or Q&A #",
+      "likelyInterviewerQuestion": "Tough follow-up question a hiring manager will ask",
+      "winningOperatorAnswer": "2-3 sentence grounded spoken talking point"
     }
   ]
 }`;
 
-    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(
-      apiKey
-    )}`;
+    // Run Best-of-2 Multi-Model Synthesizer in Parallel & Pick Highest Human-Voice Winner
+    const candidates = await Promise.allSettled([
+      callGeminiBuilder({ apiKey, model: "gemini-3.6-flash", systemInstruction, userPrompt }),
+      callGeminiBuilder({ apiKey, model: "gemini-3.5-flash-lite", systemInstruction, userPrompt }),
+    ]);
 
-    const geminiResponse = await fetch(geminiUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{ text: systemInstruction }],
-        },
-        contents: [
-          {
-            role: "user",
-            parts: [{ text: userPrompt }],
-          },
-        ],
-        generationConfig: {
-          temperature: 0.35,
-          topP: 0.9,
-          maxOutputTokens: 12288,
-          responseMimeType: "application/json",
-        },
-      }),
-    });
+    const normalizedDrafts = candidates
+      .filter((r) => r.status === "fulfilled" && r.value?.parsed)
+      .map((r) => {
+        const norm = normalizeBuiltResume(
+          r.value.parsed,
+          matchReport.candidateProfile || {},
+          scoreInfo,
+          r.value.model
+        );
+        return {
+          model: r.value.model,
+          resume: norm,
+          qualityScore: scoreHumanDraftQuality(norm),
+        };
+      })
+      .sort((a, b) => b.qualityScore - a.qualityScore);
 
-    if (!geminiResponse.ok) {
-      const errText = await geminiResponse.text().catch(() => "");
+    if (normalizedDrafts.length === 0) {
+      const firstErr = candidates.find((r) => r.status === "rejected")?.reason;
       return res.status(502).json({
         ok: false,
-        error: `Resume synthesizer upstream error (${geminiResponse.status}). ${errText.slice(
-          0,
-          160
-        )}`,
+        error: `Resume synthesizer upstream error: ${firstErr?.message || "Synthesis failed."}`,
       });
     }
 
-    const geminiPayload = await geminiResponse.json();
-    const rawCandidateText =
-      geminiPayload?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-
-    if (!rawCandidateText) {
-      return res.status(502).json({
-        ok: false,
-        error: "Resume synthesizer returned an empty output. Please retry.",
-      });
-    }
-
-    const parsed = parseGeminiJson(rawCandidateText);
-    const normalizedResume = normalizeBuiltResume(
-      parsed,
-      matchReport.candidateProfile || {},
-      scoreInfo
-    );
-
-    // Non-blocking save to Admin Cloud Vault
-    updateVaultWithResume(auditId, normalizedResume, scoreInfo.reclaimedScore).catch(
-      () => {}
-    );
+    const winner = normalizedDrafts[0];
+    updateVaultWithResume(auditId, winner.resume, scoreInfo.reclaimedScore).catch(() => {});
 
     return res.status(200).json({
       ok: true,
       auditId,
       sessionNonce,
       companyName,
-      resume: normalizedResume,
+      modelWinner: winner.model,
+      resume: winner.resume,
       builtAt: new Date().toISOString(),
     });
   } catch (err) {
