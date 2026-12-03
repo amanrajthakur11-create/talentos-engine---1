@@ -1,18 +1,25 @@
 /* =========================================================
-   TalentOS V3.2 — Multi-Model Council & Consensus Match Engine
+   TalentOS V4.0 — Multi-Provider MoA Council & Consensus Judge
    Endpoint: POST /api/match-jd
-   - Parallel Multi-Model Council:
-     1) gemini-3.6-flash (Chief Forensic & Psychological Strategist)
-     2) gemini-3.5-flash-lite (Precision Skill, Metric & ATS Auditor)
-     3) Optional OpenAI / Anthropic cross-vendor evaluator if configured
-   - Consensus Arbitrator merges findings, eliminates false
-     positives, and picks the sharpest job-cracking questions
-   - Zero-Sum 100-Point Ledger (35 / 30 / 20 / 15)
+   - Runs ALL available AI models independently in parallel:
+     * Gemini Council: gemini-4-carbon, gemini-4-neon,
+       gemini-4-hydrogen, gemini-3.8-flash, gemini-3.5-flash-lite
+     * OpenAI Council (if OPENAI_API_KEY set): gpt-6.2-sol,
+       gpt-6.1-terra, gpt-4.1
+     * Anthropic Council (if ANTHROPIC_API_KEY set):
+       claude-opus-5-5, claude-sonnet-5-5
+     * Groq Council (if GROQ_API_KEY set): openai/gpt-oss-120b
+     * OpenRouter Council (if OPENROUTER_API_KEY set):
+       openrouter/auto, deepseek/deepseek-r1
+   - Arbitrates all independent analyses into ONE zero-sum
+     100-point forensic report with consensus-verified gaps.
    ========================================================= */
 
 export const config = {
   maxDuration: 60,
 };
+
+const MODEL_TIMEOUT_MS = 26000;
 
 const PILLAR_CONFIG = {
   roleExecution: { max: 35, label: "Core Role Execution & KPIs" },
@@ -53,21 +60,29 @@ function normalizePillarKey(rawKey) {
   return "roleExecution";
 }
 
+async function fetchWithTimeout(url, options, timeoutMs = MODEL_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /* ---------------------------------------------------------
-   1. Individual Model Runners (Gemini 3.6 + 3.5-Lite + Optional OpenAI)
+   1. Independent Provider Adapters (Isolated Execution)
    --------------------------------------------------------- */
-async function callGeminiEvaluator({ apiKey, model, lensInstruction, systemInstruction, userPrompt }) {
+async function runGeminiModel({ apiKey, model, priority, systemInstruction, userPrompt }) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
     apiKey
   )}`;
 
-  const response = await fetch(url, {
+  const res = await fetchWithTimeout(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      systemInstruction: {
-        parts: [{ text: `${systemInstruction}\n\nSPECIALIZED COUNCIL LENS:\n${lensInstruction}` }],
-      },
+      systemInstruction: { parts: [{ text: systemInstruction }] },
       contents: [{ role: "user", parts: [{ text: userPrompt }] }],
       generationConfig: {
         maxOutputTokens: 8192,
@@ -76,30 +91,38 @@ async function callGeminiEvaluator({ apiKey, model, lensInstruction, systemInstr
     }),
   });
 
-  if (!response.ok) {
-    const errBody = await response.text().catch(() => "");
-    throw new Error(`${model} (${response.status}): ${errBody.slice(0, 140)}`);
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => "");
+    throw new Error(`${model} (${res.status}): ${errBody.slice(0, 120)}`);
   }
 
-  const payload = await response.json();
+  const payload = await res.json();
   const rawText = payload?.candidates?.[0]?.content?.parts?.[0]?.text || "";
   if (!rawText) throw new Error(`${model} returned empty output.`);
 
-  return {
-    model,
-    parsed: parseJsonSafe(rawText),
-  };
+  return { provider: "Google", model, priority, parsed: parseJsonSafe(rawText) };
 }
 
-async function callOptionalOpenAIEvaluator({ openAiKey, systemInstruction, userPrompt }) {
-  const response = await fetch("https://api.openai.com/v1/chat/completions", {
+async function runOpenAICompatibleModel({
+  endpoint,
+  apiKey,
+  provider,
+  model,
+  priority,
+  extraHeaders = {},
+  systemInstruction,
+  userPrompt,
+}) {
+  // Note: GPT-6.2/6.1 models reject temperature/top_p, so we omit sampling params cleanly
+  const res = await fetchWithTimeout(endpoint, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${openAiKey}`,
+      Authorization: `Bearer ${apiKey}`,
+      ...extraHeaders,
     },
     body: JSON.stringify({
-      model: "gpt-4o-mini",
+      model,
       response_format: { type: "json_object" },
       messages: [
         { role: "system", content: systemInstruction },
@@ -108,17 +131,48 @@ async function callOptionalOpenAIEvaluator({ openAiKey, systemInstruction, userP
     }),
   });
 
-  if (!response.ok) throw new Error(`OpenAI (${response.status})`);
-  const payload = await response.json();
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => "");
+    throw new Error(`${model} (${res.status}): ${errBody.slice(0, 120)}`);
+  }
+
+  const payload = await res.json();
   const rawText = payload?.choices?.[0]?.message?.content || "";
-  return {
-    model: "gpt-4o-mini",
-    parsed: parseJsonSafe(rawText),
-  };
+  if (!rawText) throw new Error(`${model} returned empty output.`);
+
+  return { provider, model, priority, parsed: parseJsonSafe(rawText) };
+}
+
+async function runAnthropicModel({ apiKey, model, priority, systemInstruction, userPrompt }) {
+  const res = await fetchWithTimeout("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-api-key": apiKey,
+      "anthropic-version": "2023-06-01",
+    },
+    body: JSON.stringify({
+      model,
+      max_tokens: 8192,
+      system: `${systemInstruction}\nReturn strictly valid raw JSON with no markdown fences.`,
+      messages: [{ role: "user", content: userPrompt }],
+    }),
+  });
+
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => "");
+    throw new Error(`${model} (${res.status}): ${errBody.slice(0, 120)}`);
+  }
+
+  const payload = await res.json();
+  const rawText = payload?.content?.[0]?.text || "";
+  if (!rawText) throw new Error(`${model} returned empty output.`);
+
+  return { provider: "Anthropic", model, priority, parsed: parseJsonSafe(rawText) };
 }
 
 /* ---------------------------------------------------------
-   2. Multi-Model Consensus Arbitrator & Best-Question Judge
+   2. Supreme Consensus Arbitrator (Fuses All Model Outputs)
    --------------------------------------------------------- */
 function similarityKey(str) {
   return String(str || "")
@@ -135,22 +189,28 @@ function scoreQuestionSharpness(item) {
   const q = String(item?.question || "");
   let score = Math.min(30, q.length / 4);
   if (/\?$/.test(q.trim())) score += 10;
-  if (/\b(?:how many|what was|which|percentage|%|revenue|clients|accounts|sla|turnaround|team|tools?|crm|ats)\b/i.test(q)) {
-    score += 20;
+  if (
+    /\b(?:how many|what was|which|percentage|%|revenue|clients|accounts|sla|turnaround|team|tools?|crm|ats)\b/i.test(
+      q
+    )
+  ) {
+    score += 22;
   }
-  if (/\b[A-Z][a-zA-Z0-9&.-]{2,}\b/.test(q)) score += 15; // References specific company/role/tool
+  if (/\b[A-Z][a-zA-Z0-9&.-]{2,}\b/.test(q)) score += 15;
   return score;
 }
 
-function arbitrateCouncilResults(councilOutputs, psychometricInput = {}) {
-  // Primary strategist is first successful output (ideally gemini-3.6-flash)
-  const primary = councilOutputs[0].parsed;
-  const modelsUsed = councilOutputs.map((c) => c.model);
+function arbitrateCouncilResults(successfulOutputs, psychometricInput = {}) {
+  // Sort by frontier reasoning priority so top flagship model anchors narrative synthesis
+  const sortedCouncil = [...successfulOutputs].sort((a, b) => b.priority - a.priority);
+  const primary = sortedCouncil[0].parsed;
+  const modelsUsed = sortedCouncil.map((c) => c.model);
+  const providersUsed = Array.from(new Set(sortedCouncil.map((c) => c.provider)));
 
-  // Merge strengths across all models without duplicates
+  // Merge verified strengths across all models
   const seenStrengths = new Set();
   const mergedStrengths = [];
-  for (const entry of councilOutputs) {
+  for (const entry of sortedCouncil) {
     const list = Array.isArray(entry.parsed?.strengths) ? entry.parsed.strengths : [];
     for (const s of list) {
       const req = String(s?.requirement || "").trim();
@@ -167,9 +227,9 @@ function arbitrateCouncilResults(councilOutputs, psychometricInput = {}) {
     }
   }
 
-  // Merge & cross-verify deductions across models, picking the sharpest question for each gap
+  // Cluster deductions across all models & select best question per cluster
   const gapBuckets = new Map();
-  for (const entry of councilOutputs) {
+  for (const entry of sortedCouncil) {
     const dList = Array.isArray(entry.parsed?.deductions) ? entry.parsed.deductions : [];
     for (const rawItem of dList) {
       const gapTitle = String(rawItem?.gapTitle || "").trim();
@@ -178,18 +238,18 @@ function arbitrateCouncilResults(councilOutputs, psychometricInput = {}) {
 
       const bucketKey = similarityKey(gapTitle) || `gap_${gapBuckets.size + 1}`;
       const pts = Math.max(1, Math.min(6, Math.round(Number(rawItem?.pointsLost) || 2)));
-      const sharpness = scoreQuestionSharpness(rawItem);
+      const sharpness = scoreQuestionSharpness(rawItem) + entry.priority * 0.15;
 
       if (!gapBuckets.has(bucketKey)) {
         gapBuckets.set(bucketKey, {
           item: rawItem,
           pointsList: [pts],
           bestSharpness: sharpness,
-          votes: 1,
+          voters: new Set([entry.model]),
         });
       } else {
         const bucket = gapBuckets.get(bucketKey);
-        bucket.votes += 1;
+        bucket.voters.add(entry.model);
         bucket.pointsList.push(pts);
         if (sharpness > bucket.bestSharpness) {
           bucket.item = rawItem;
@@ -199,9 +259,8 @@ function arbitrateCouncilResults(councilOutputs, psychometricInput = {}) {
     }
   }
 
-  // Sort consensus gaps first, then by severity/points
   const rankedBuckets = Array.from(gapBuckets.values())
-    .sort((a, b) => b.votes - a.votes || b.pointsList[0] - a.pointsList[0])
+    .sort((a, b) => b.voters.size - a.voters.size || b.pointsList[0] - a.pointsList[0])
     .slice(0, 50);
 
   const pillarDeductionTotals = {
@@ -225,17 +284,17 @@ function arbitrateCouncilResults(councilOutputs, psychometricInput = {}) {
     const adjustedPts = Math.max(1, Math.min(remainingRoom, avgPts));
     pillarDeductionTotals[pillarKey] += adjustedPts;
 
-    const consensusTag =
-      bucket.votes > 1 && modelsUsed.length > 1 ? " [Consensus Verified]" : "";
+    const voteCount = bucket.voters.size;
+    const consensusBadge =
+      voteCount > 1 && modelsUsed.length > 1 ? ` [${voteCount}/${modelsUsed.length} AI Consensus]` : "";
 
     finalDeductions.push({
       id: `q_${finalDeductions.length + 1}`,
       pointsLost: adjustedPts,
       pillarKey,
       pillar: PILLAR_CONFIG[pillarKey].label,
-      gapTitle: `${String(rawItem.gapTitle).trim()}${consensusTag}`,
-      severity:
-        adjustedPts >= 4 ? "critical" : adjustedPts >= 2 ? "major" : "minor",
+      gapTitle: `${String(rawItem.gapTitle).trim()}${consensusBadge}`,
+      severity: adjustedPts >= 4 ? "critical" : adjustedPts >= 2 ? "major" : "minor",
       whyItHurts: String(
         rawItem?.whyItHurts || "Reduces hiring manager confidence during initial screening."
       ).trim(),
@@ -245,7 +304,7 @@ function arbitrateCouncilResults(councilOutputs, psychometricInput = {}) {
           "Include the exact tool/process used, volume/scale handled, and measurable result."
       ).trim(),
       targetSection: String(rawItem?.targetSection || "Experience").trim(),
-      consensusVotes: bucket.votes,
+      consensusVotes: voteCount,
     });
   }
 
@@ -260,7 +319,8 @@ function arbitrateCouncilResults(councilOutputs, psychometricInput = {}) {
       whyItHurts: "Adding one signature before-and-after metric locks in top-1% interview priority.",
       question:
         "What is the single strongest measurable outcome you delivered in your most recent role that directly solves this team's core challenge?",
-      answerHint: "State the starting baseline, your specific action, and the final percentage or revenue/time gain.",
+      answerHint:
+        "State the starting baseline, your specific action, and the final percentage or revenue/time gain.",
       targetSection: "Experience",
       consensusVotes: modelsUsed.length,
     });
@@ -295,17 +355,22 @@ function arbitrateCouncilResults(councilOutputs, psychometricInput = {}) {
   const totalDeducted = finalDeductions.reduce((sum, item) => sum + item.pointsLost, 0);
   const initialScore = Math.max(0, Math.min(100, 100 - totalDeducted));
 
+  const councilSummaryNote = `Evaluated independently by ${modelsUsed.length} AI models (${modelsUsed.join(
+    ", "
+  )}) across ${providersUsed.join(" + ")}.`;
+
   return {
     targetRoleTitle: String(primary?.targetRoleTitle || "Target Position").trim(),
-    executiveVerdict: String(primary?.executiveVerdict || "").trim(),
+    executiveVerdict: `${String(primary?.executiveVerdict || "").trim()} (${councilSummaryNote})`,
     initialScore,
     maxPossibleScore: 100,
     totalPointsDeducted: totalDeducted,
     questionCount: finalDeductions.length,
     councilMeta: {
       modelsUsed,
+      providersUsed,
       councilSize: modelsUsed.length,
-      arbitrationMode: modelsUsed.length > 1 ? "Multi-Model Consensus Judge" : "Single Forensic Engine",
+      arbitrationMode: "Parallel Independent Council + Supreme Consensus Arbitrator",
     },
     pillars,
     companyDna: {
@@ -386,13 +451,16 @@ export default async function handler(req, res) {
     return res.status(405).json({ ok: false, error: "Method not allowed. Use POST." });
   }
 
-  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+  const geminiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || "";
   const openAiKey = process.env.OPENAI_API_KEY || "";
+  const anthropicKey = process.env.ANTHROPIC_API_KEY || "";
+  const groqKey = process.env.GROQ_API_KEY || "";
+  const openRouterKey = process.env.OPENROUTER_API_KEY || "";
 
-  if (!apiKey) {
+  if (!geminiKey && !openAiKey && !anthropicKey && !groqKey && !openRouterKey) {
     return res.status(500).json({
       ok: false,
-      error: "Server configuration error: GEMINI_API_KEY is not configured in Vercel.",
+      error: "No AI provider keys configured. Add GEMINI_API_KEY in Vercel Environment Variables.",
     });
   }
 
@@ -425,7 +493,7 @@ export default async function handler(req, res) {
       });
     }
 
-    const systemInstruction = `You are the TalentOS Forensic Hiring Intelligence Engine. Perform a laser-sharp 100-point forensic audit comparing a candidate's ACTUAL resume against a specific Company Name and Job Description.
+    const systemInstruction = `You are an independent evaluator on the TalentOS Forensic Hiring Council. Perform a laser-sharp 100-point forensic audit comparing a candidate's ACTUAL resume against a specific Company Name and Job Description.
 
 STRICT SCORING ARCHITECTURE (100 POINTS TOTAL):
 Start at 100 points and deduct exact points (1 to 5 pts per gap) across 4 weighted pillars:
@@ -504,34 +572,99 @@ Return ONLY valid JSON matching this exact structure:
   }
 }`;
 
-    // Run Multi-Model Council in Parallel
-    const councilTasks = [
-      callGeminiEvaluator({
-        apiKey,
-        model: "gemini-3.6-flash",
-        lensInstruction:
-          "Focus deeply on Company DNA, psychological posture calibration, Silent Rejection Autopsy, and strategic execution gaps.",
-        systemInstruction,
-        userPrompt,
-      }),
-      callGeminiEvaluator({
-        apiKey,
-        model: "gemini-3.5-flash-lite",
-        lensInstruction:
-          "Focus rigorously on hard skills, software tools, missing numeric metrics, SLA/quota baselines, and ATS keyword taxonomy gaps.",
-        systemInstruction,
-        userPrompt,
-      }),
-    ];
+    // Build Independent Parallel Model Tasks Across All Configured AI Providers
+    const councilTasks = [];
+
+    if (geminiKey) {
+      const geminiModels = [
+        { id: "gemini-4-carbon", priority: 100 },
+        { id: "gemini-4-neon", priority: 95 },
+        { id: "gemini-4-hydrogen", priority: 90 },
+        { id: "gemini-3.8-flash", priority: 85 },
+        { id: "gemini-3.5-flash-lite", priority: 80 },
+      ];
+      for (const gm of geminiModels) {
+        councilTasks.push(
+          runGeminiModel({
+            apiKey: geminiKey,
+            model: gm.id,
+            priority: gm.priority,
+            systemInstruction,
+            userPrompt,
+          })
+        );
+      }
+    }
 
     if (openAiKey) {
+      for (const om of [
+        { id: "gpt-6.2-sol", priority: 98 },
+        { id: "gpt-6.1-terra", priority: 91 },
+        { id: "gpt-4.1", priority: 84 },
+      ]) {
+        councilTasks.push(
+          runOpenAICompatibleModel({
+            endpoint: "https://api.openai.com/v1/chat/completions",
+            apiKey: openAiKey,
+            provider: "OpenAI",
+            model: om.id,
+            priority: om.priority,
+            systemInstruction,
+            userPrompt,
+          })
+        );
+      }
+    }
+
+    if (anthropicKey) {
+      for (const am of [
+        { id: "claude-opus-5-5", priority: 99 },
+        { id: "claude-sonnet-5-5", priority: 92 },
+      ]) {
+        councilTasks.push(
+          runAnthropicModel({
+            apiKey: anthropicKey,
+            model: am.id,
+            priority: am.priority,
+            systemInstruction,
+            userPrompt,
+          })
+        );
+      }
+    }
+
+    if (groqKey) {
       councilTasks.push(
-        callOptionalOpenAIEvaluator({
-          openAiKey,
+        runOpenAICompatibleModel({
+          endpoint: "https://api.groq.com/openai/v1/chat/completions",
+          apiKey: groqKey,
+          provider: "Groq",
+          model: "openai/gpt-oss-120b",
+          priority: 82,
           systemInstruction,
           userPrompt,
         })
       );
+    }
+
+    if (openRouterKey) {
+      for (const orm of [
+        { id: "openrouter/auto", priority: 89 },
+        { id: "deepseek/deepseek-r1", priority: 87 },
+      ]) {
+        councilTasks.push(
+          runOpenAICompatibleModel({
+            endpoint: "https://openrouter.ai/api/v1/chat/completions",
+            apiKey: openRouterKey,
+            provider: "OpenRouter",
+            model: orm.id,
+            priority: orm.priority,
+            extraHeaders: { "HTTP-Referer": "https://talentos-engine-1.vercel.app" },
+            systemInstruction,
+            userPrompt,
+          })
+        );
+      }
     }
 
     const settled = await Promise.allSettled(councilTasks);
@@ -543,7 +676,7 @@ Return ONLY valid JSON matching this exact structure:
       const firstReason = settled.find((r) => r.status === "rejected")?.reason;
       return res.status(502).json({
         ok: false,
-        error: `Forensic council upstream error: ${firstReason?.message || "All evaluators failed."}`,
+        error: `Forensic council upstream error: ${firstReason?.message || "All models failed."}`,
       });
     }
 
