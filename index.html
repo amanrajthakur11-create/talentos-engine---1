@@ -2,18 +2,16 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#f8fafc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#f8fafc" />
   <title>TalentOS — Resume Auditor</title>
   <link rel="stylesheet" href="styles.css" />
-    <link rel="manifest" href="/manifest.json" />
-  <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="/manifest.json" />
   <meta name="apple-mobile-web-app-title" content="TalentOS" />
   <link rel="apple-touch-icon" href="/api/icon?size=192" />
 </head>
 <body>
+  <div class="app-shell">
     <!-- Top Navigation -->
     <header class="topbar">
       <div class="brand">
@@ -24,6 +22,10 @@
             <path d="M2 12l10 5 10-5"/>
           </svg>
         </div>
+        <div>
+          <span class="brand-name">TalentOS</span>
+          <span class="brand-tag">Resume Auditor</span>
+        </div>
       </div>
 
       <!-- Public Mode Top Actions -->
@@ -33,9 +35,6 @@
           <span>Live Audit</span>
         </span>
         <button type="button" id="openAdminBtn" class="pill-btn pill-muted" title="Admin Workbench">
-                  <button type="button" id="installAppBtn" class="pill-btn hidden" title="Install Mobile App">
-          Install App
-                  </button>
           Admin
         </button>
       </div>
@@ -53,8 +52,6 @@
 
     <!-- =========================================================
          VIEW A: PUBLIC REAL-TIME REMOTE-FIT AUDIT & INTAKE (DEFAULT)
-         Available to everyone; generates instant compatibility report
-         and syncs profile securely to Admin Cloud Vault.
          ========================================================= -->
     <main id="candidateIntakeView" class="main-container hidden">
       <section class="hero-block">
@@ -228,7 +225,7 @@
             id="adminPinInput"
             class="pin-input"
             placeholder="••••••"
-            autocomplete="current-password"
+            autocomplete="new-password"
             aria-label="Admin Passcode"
           />
         </div>
@@ -371,9 +368,11 @@
       </details>
     </section>
   </div>
-        <footer class="app-footer">
-      <a href="/privacy.html" class="helper-link">Privacy Policy &amp; Data Protection</a>
-        </footer>
+
+  <footer class="app-footer">
+    <a href="/privacy.html" class="helper-link">Privacy Policy &amp; Data Protection</a>
+  </footer>
+
   <!-- External Modular Scripts (Strict CSP Compliant) -->
   <script src="shell.js"></script>
   <script src="extractor.js"></script>
