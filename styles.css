@@ -1365,3 +1365,117 @@ body {
     display: none !important;
   }
 }
+/* =========================================================
+   SEGMENT 1: First-Touch Launch, Header & Tactile Polish
+   ========================================================= */
+.hidden {
+  display: none !important;
+}
+
+#installAppBtn {
+  display: none !important;
+}
+
+.boot-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: #0f172a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  animation: talentSplashFade 0.45s cubic-bezier(0.22, 1, 0.36, 1) 0.12s forwards;
+}
+
+.boot-splash-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.boot-splash-logo {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #2563eb, #1d4ed8);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 12px 28px rgba(37, 99, 235, 0.38);
+}
+
+.boot-splash-title {
+  color: #f8fafc;
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+@keyframes talentSplashFade {
+  0% {
+    opacity: 1;
+    visibility: visible;
+  }
+  100% {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+.topbar {
+  background: rgba(248, 250, 252, 0.94);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  gap: 8px;
+}
+
+.brand {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.brand > div:last-child {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.brand-tag {
+  font-size: 0.72rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.top-actions {
+  flex-shrink: 0;
+  gap: 6px;
+}
+
+.top-actions > *:empty {
+  display: none !important;
+}
+
+button,
+a,
+label,
+select,
+input,
+textarea,
+.pill-btn,
+.primary-btn,
+.secondary-btn,
+.upload-box {
+  touch-action: manipulation;
+}
+
+button:active:not(:disabled),
+.pill-btn:active,
+.primary-btn:active:not(:disabled),
+.secondary-btn:active:not(:disabled) {
+  transform: scale(0.97);
+  transition: transform 0.08s ease;
+}
