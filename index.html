@@ -150,59 +150,155 @@
             <span class="field-label">Target Remote Role(s) *</span>
             <input type="text" id="intakeTargetRoles" class="text-input" placeholder="e.g., Customer Success Manager, B2B Account Executive" />
           </label>
+    <main id="candidateIntakeView" class="main-container">
+      <section class="hero-block">
+        <h1>JD-to-Resume Forensic Match &amp; Builder</h1>
+        <p>Paste the target company and job description on one side, attach your resume on the other—get a 100-point gap diagnosis and a human-written, zero-buzzword resume.</p>
+      </section>
 
-          <label class="field-group">
-            <span class="field-label">Timezone Overlap Capacity *</span>
-            <select id="intakeTimezone" class="text-input">
-              <option value="">Select your shift overlap window...</option>
-              <option value="Full US Shift Overlap (EST / PST)">Full US Shift Overlap (EST / PST)</option>
-              <option value="Partial US Overlap (4+ hours IST evening)">Partial US Overlap (4+ hours IST evening)</option>
-              <option value="UK / EU Overlap (GMT / CET)">UK / EU Overlap (GMT / CET)</option>
-              <option value="APAC / Middle East Overlap">APAC / Middle East Overlap</option>
-              <option value="Flexible / Any Global Timezone">Flexible / Any Global Timezone</option>
-            </select>
-          </label>
+      <div class="split-workspace">
+        <!-- Column 1: Target Company & Job Description -->
+        <section id="jdInputCard" class="card workspace-col" aria-labelledby="jdColHeading">
+          <div class="card-header">
+            <div class="step-title">
+              <span class="step-badge">01</span>
+              <h2 id="jdColHeading">Target Role &amp; JD</h2>
+            </div>
+            <span class="format-tag">Company + JD</span>
+          </div>
 
-          <label class="field-group">
-            <span class="field-label">Notice Period / Earliest Start *</span>
-            <select id="intakeNoticePeriod" class="text-input">
-              <option value="">Select availability...</option>
-              <option value="Immediate Joiner (0–7 days)">Immediate Joiner (0–7 days)</option>
-              <option value="15 Days Notice">15 Days Notice</option>
-              <option value="30 Days Notice">30 Days Notice</option>
-              <option value="45–60 Days Notice">45–60 Days Notice</option>
-            </select>
-          </label>
+          <div class="form-stack">
+            <label class="field-group">
+              <span class="field-label">Company Name *</span>
+              <input
+                type="text"
+                id="jdCompanyInput"
+                class="text-input"
+                placeholder="e.g., Razorpay, Stripe, or Acme Corp"
+                autocomplete="organization"
+              />
+            </label>
 
-          <label class="field-group">
-            <span class="field-label">Minimum Expected Compensation Floor *</span>
-            <input type="text" id="intakeCompFloor" class="text-input" placeholder="e.g., $1,800/month USD or ₹12 LPA" />
-          </label>
+            <label class="field-group">
+              <span class="field-label">Job Description *</span>
+              <textarea
+                id="jdTextInput"
+                class="resume-textarea jd-textarea"
+                placeholder="Paste the complete job description, responsibilities, and required skills here..."
+              ></textarea>
+              <div class="textarea-meta">
+                <span id="jdWordCount">0 words</span>
+                <span class="meta-hint">Full JD yields highest precision</span>
+              </div>
+            </label>
 
-          <label class="field-group">
-            <span class="field-label">Key Metrics or CRM/ATS Tools Not on Resume (Optional)</span>
+            <div class="optional-drawer-wrap">
+              <button
+                type="button"
+                id="jdContextToggleBtn"
+                class="btn-link context-toggle-btn"
+                aria-expanded="false"
+              >
+                + Add extra hiring context or recruiter clues (optional)
+              </button>
+              <div id="jdContextDrawer" class="hidden">
+                <label class="field-group">
+                  <span class="field-label">Extra Role Clues / Hiring Manager Focus</span>
+                  <textarea
+                    id="jdExtraContext"
+                    class="mini-textarea"
+                    placeholder="Paste any extra notes: recruiter message, team stage, target salary band, or specific tools to emphasize..."
+                  ></textarea>
+                </label>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Column 2: Candidate Resume Only -->
+        <section id="resumeInputCard" class="card workspace-col" aria-labelledby="resumeColHeading">
+          <div class="card-header">
+            <div class="step-title">
+              <span class="step-badge">02</span>
+              <h2 id="resumeColHeading">Your Resume</h2>
+            </div>
+            <span class="format-tag">PDF · Vision · DOCX</span>
+          </div>
+
+          <div class="segmented-tabs" role="tablist">
+            <button type="button" id="intakeTabFileBtn" class="seg-tab active" role="tab" aria-selected="true">
+              Upload Resume (.pdf / .docx)
+            </button>
+            <button type="button" id="intakeTabTextBtn" class="seg-tab" role="tab" aria-selected="false">
+              Paste Resume Text
+            </button>
+          </div>
+
+          <div id="intakeFilePanel">
+            <label for="intakeFileInput" id="intakeDropZone" class="upload-zone" tabindex="0">
+              <input
+                type="file"
+                id="intakeFileInput"
+                class="sr-only"
+                accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              />
+              <div class="upload-icon" aria-hidden="true">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                  <polyline points="17 8 12 3 7 8"/>
+                  <line x1="12" y1="3" x2="12" y2="15"/>
+                </svg>
+              </div>
+              <span class="upload-primary">Attach your existing resume</span>
+              <span class="upload-secondary">Name, contact &amp; career timeline are extracted automatically (.pdf or .docx up to 10 MB)</span>
+            </label>
+
+            <div id="intakeFilePreview" class="file-card hidden">
+              <div class="file-info">
+                <div id="intakeFileBadge" class="file-ext">PDF</div>
+                <div class="file-text">
+                  <div id="intakeFileName" class="file-name">resume.pdf</div>
+                  <div id="intakeFileMeta" class="file-meta">Ready</div>
+                </div>
+              </div>
+              <button type="button" id="intakeRemoveFileBtn" class="icon-btn danger-hover" aria-label="Remove file">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="18" y1="6" x2="6" y2="18"/>
+                  <line x1="6" y1="6" x2="18" y2="18"/>
+                </svg>
+              </button>
+            </div>
+
+            <div id="intakePreflightCard" class="preflight-strip hidden" aria-live="polite"></div>
+          </div>
+
+          <div id="intakeTextPanel" class="hidden">
             <textarea
-              id="intakeExtraNotes"
-              class="mini-textarea"
-              placeholder="Mention exact revenue closed, quota attainment, or CRM/ATS platforms (HubSpot, Salesforce, Bullhorn, etc.)..."
+              id="intakePasteInput"
+              class="resume-textarea"
+              placeholder="Paste your complete resume text here..."
             ></textarea>
-          </label>
+            <div class="textarea-meta">
+              <span id="intakePasteCount">0 words</span>
+            </div>
+          </div>
+        </section>
+      </div>
 
-          <label class="consent-row">
-            <input type="checkbox" id="intakeConsentCheck" class="consent-checkbox" />
-            <span class="consent-text">
-              I consent to the analysis and secure storage of my resume and career details for remote readiness benchmarking.
-            </span>
-          </label>
-        </div>
-
+      <!-- Unified Action Bar -->
+      <div class="match-cta-bar">
         <div id="intakeBanner" class="alert-banner hidden" role="alert" aria-live="polite"></div>
 
         <button type="button" id="intakeSubmitBtn" class="btn-primary">
           <span id="intakeSpinner" class="spinner hidden" aria-hidden="true"></span>
-          <span id="intakeBtnLabel">Run Live Remote-Fit Audit</span>
+          <span id="intakeBtnLabel">Run 100-Point Forensic Match</span>
         </button>
-      </section>
+
+        <p class="cta-trust-note">
+          Evidence-locked analysis · Auto-extracts resume details ·
+          <a href="/privacy.html" class="helper-link">Privacy &amp; Data Protection</a>
+        </p>
+      </div>
     </main>
 
     <!-- =========================================================
