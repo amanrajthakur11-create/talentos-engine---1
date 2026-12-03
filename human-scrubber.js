@@ -1,16 +1,21 @@
 /* =========================================================
-   TalentOS V3.0 — Stylometric Anti-AI & Human Authenticity Engine
-   1. Mathematical Burstiness & Cadence Variance ($CV = \sigma/\mu$)
-   2. Syntactic Skeleton & Trailing "-ing" Cliché Fingerprinting
-   3. JD Mirror-Prompting (N-Gram Parroting) Detector
-   4. Evidence-Anchor Density (Concrete Facts vs. Vaporware)
+   TalentOS V3.1 — Stylometric & Psychometric Forensic Engine
+   1. Mathematical Burstiness & Cadence Variance (CV = σ / μ)
+   2. Syntactic AI Skeleton & Trailing "-ing" Fingerprinting
+   3. JD Mirror-Prompting (4-Gram Parroting) Detector
+   4. Psychological Impact & Hidden-Rejection Engine:
+      - Agency & Ownership Ratio (Driver vs. Passenger)
+      - Psychological Posture Alignment (Builder/Hunter/Operator/Custodian)
+      - Conviction vs. Hedging Confidence Index
+      - Trust Calibration (Hype vs. Operational Proof)
+      - 7-Second Cognitive Load & Opening-Verb Monotony
    5. Self-Rebuilding 24-Hour Market Trend Lexicon Sync
    ========================================================= */
 
 (function initTalentOSHumanScrubber() {
   "use strict";
 
-  const STORAGE_KEY = "talentos_dynamic_lexicon_v1";
+  const STORAGE_KEY = "talentos_dynamic_lexicon_v2";
   const CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24-hour daily rebuild cycle
 
   /* ---------------------------------------------------------
@@ -148,10 +153,44 @@
   ];
 
   /* ---------------------------------------------------------
-     4. Dynamic State & 24-Hour Daily Trend Lexicon Sync
+     4. Psychometric Lexicons (Agency, Hedging, Hype, Postures)
+     --------------------------------------------------------- */
+  const HIGH_AGENCY_VERBS =
+    /\b(?:built|closed|launched|resolved|fixed|cut|reduced|grew|increased|negotiated|audited|trained|migrated|designed|led|owned|shipped|recovered|restructured|scaled|automated|converted|retained|delivered|won|established|created|solved)\b/gi;
+
+  const PASSENGER_PHRASES =
+    /\b(?:assisted\s+(?:with|in)|helped\s+(?:with|to|in)?|participated\s+in|worked\s+on|involved\s+in|exposed\s+to|shadowed|observed|supported\s+the\s+team|contributed\s+to|was\s+part\s+of|assigned\s+to)\b/gi;
+
+  const HEDGING_QUALIFIERS =
+    /\b(?:various|multiple|etc\.?|familiar\s+with|basic\s+knowledge|some\s+experience|tried\s+to|aimed\s+to|attempted\s+to|fairly|somewhat|kind\s+of|sort\s+of|mostly|around\s+various)\b/gi;
+
+  const UNGROUNDED_HYPE =
+    /\b(?:world-class|exceptional|unmatched|unparalleled|extraordinary|phenomenal|massive|exponential|skyrocketed|guru|ninja|rockstar|visionary|perfectionist)\b/gi;
+
+  const POSTURE_SIGNALS = {
+    builder: {
+      label: "0-to-1 Chaos Builder",
+      regex: /\b(?:built|launched|from scratch|0-to-1|zero to one|mvp|prototype|founded|set up|setup|created|new market|first|playbook|initiated)\b/gi,
+    },
+    hunter: {
+      label: "Revenue & Growth Hunter",
+      regex: /\b(?:closed|quota|pipeline|outbound|cold|prospecting|arr|mrr|revenue|deal|upsell|win rate|acquisition|b2b|enterprise sales|negotiated)\b/gi,
+    },
+    operator: {
+      label: "Precision Scale Operator",
+      regex: /\b(?:sla|sop|kpi|dashboard|automated|migrated|audited|latency|throughput|workflow|process|efficiency|turnaround|compliance|forecasting|crm|ats)\b/gi,
+    },
+    custodian: {
+      label: "Steady Custodian & Support",
+      regex: /\b(?:maintained|documented|recorded|scheduled|coordinated|assisted|monitored|updated|filed|tracked|handled inquiries|administrative|routine)\b/gi,
+    },
+  };
+
+  /* ---------------------------------------------------------
+     5. Dynamic State & 24-Hour Daily Trend Lexicon Sync
      --------------------------------------------------------- */
   const runtimeLexicon = {
-    version: "core-3.0",
+    version: "core-3.1",
     updatedAt: 0,
     extraPhrases: [],
     extraReplacements: [],
@@ -201,7 +240,7 @@
         } catch (_) {}
       }
     } catch (_) {
-      // Offline or endpoint not yet deployed — core engine continues seamlessly
+      // Offline or endpoint pending — built-in engine continues seamlessly
     }
 
     return runtimeLexicon;
@@ -216,7 +255,7 @@
   }
 
   /* ---------------------------------------------------------
-     5. Stylometric Analysis Engine (How AI Writes)
+     6. Stylometric & Psychometric Helpers
      --------------------------------------------------------- */
   function splitBulletsOrSentences(text) {
     return String(text || "")
@@ -226,22 +265,21 @@
   }
 
   function computeBurstinessCV(segments) {
-    if (!segments || segments.length < 3) return 0.35; // Too short to penalize
+    if (!segments || segments.length < 3) return 0.35;
     const lengths = segments.map((s) => s.split(/\s+/).filter(Boolean).length);
     const mean = lengths.reduce((a, b) => a + b, 0) / lengths.length;
     if (mean === 0) return 0;
     const variance =
       lengths.reduce((acc, len) => acc + Math.pow(len - mean, 2), 0) / lengths.length;
-    const stdDev = Math.sqrt(variance);
-    return Number((stdDev / mean).toFixed(3));
+    return Number((Math.sqrt(variance) / mean).toFixed(3));
   }
 
   function computeAnchorDensity(text) {
     const words = String(text || "").split(/\s+/).filter(Boolean);
     if (words.length === 0) return 0;
 
-    // Concrete anchors: numbers, currencies, %, capitalized tools/orgs, timeframes
-    const numberMatches = text.match(/(?:[$₹€£]?\d+(?:[.,]\d+)?%?(?:\+|k|m|b|lpa|cr)?)/gi) || [];
+    const numberMatches =
+      text.match(/(?:[$₹€£]?\d+(?:[.,]\d+)?%?(?:\+|k|m|b|lpa|cr)?)/gi) || [];
     const properToolMatches = text.match(/\b[A-Z][a-zA-Z0-9.+#-]{2,}\b/g) || [];
     const anchorCount = numberMatches.length + Math.floor(properToolMatches.length * 0.5);
 
@@ -287,6 +325,197 @@
     };
   }
 
+  function detectPsychologicalPosture(text) {
+    const clean = String(text || "");
+    if (!clean.trim()) {
+      return { key: "operator", label: "Precision Scale Operator", scores: {} };
+    }
+
+    const scores = {};
+    let topKey = "operator";
+    let topCount = -1;
+
+    for (const [key, cfg] of Object.entries(POSTURE_SIGNALS)) {
+      const matches = clean.match(cfg.regex) || [];
+      scores[key] = matches.length;
+      if (matches.length > topCount) {
+        topCount = matches.length;
+        topKey = key;
+      }
+    }
+
+    return {
+      key: topKey,
+      label: POSTURE_SIGNALS[topKey].label,
+      scores,
+      signalStrength: topCount,
+    };
+  }
+
+  function analyzePsychologicalImpact(cleanText, segments, jdText = "") {
+    const hiddenRejectionTriggers = [];
+
+    // 1. Agency & Ownership Ratio (Driver vs. Passenger)
+    const driverHits = cleanText.match(HIGH_AGENCY_VERBS) || [];
+    const passengerHits = cleanText.match(PASSENGER_PHRASES) || [];
+    const totalAgencySignals = driverHits.length + passengerHits.length;
+    const agencyScore =
+      totalAgencySignals === 0
+        ? 62
+        : Math.round((driverHits.length / totalAgencySignals) * 100);
+
+    const agencyLabel =
+      agencyScore >= 78
+        ? "High-Ownership Driver"
+        : agencyScore >= 52
+        ? "Mixed Contributor (Needs Stronger Ownership Framing)"
+        : "Passenger Framing (High Silent-Rejection Risk)";
+
+    if (passengerHits.length >= 2 && agencyScore < 72) {
+      hiddenRejectionTriggers.push({
+        id: "passenger_psychology",
+        dimension: "Agency & Ownership",
+        severity: agencyScore < 50 ? "high" : "medium",
+        signal: `Passive phrasing detected (${Array.from(new Set(passengerHits.map((s) => s.toLowerCase()))).slice(0, 3).join(", ")})`,
+        recruiterReaction:
+          "Subconsciously signals a task-follower who waits for direction rather than owning outcomes.",
+        fixStrategy:
+          "Isolate the exact component you personally owned or delivered and lead with that concrete action.",
+      });
+    }
+
+    // 2. Conviction vs. Hedging Confidence Index
+    const hedgeHits = cleanText.match(HEDGING_QUALIFIERS) || [];
+    const convictionScore = Math.max(20, Math.min(100, 100 - hedgeHits.length * 9));
+
+    if (hedgeHits.length >= 2) {
+      hiddenRejectionTriggers.push({
+        id: "hedging_psychology",
+        dimension: "Conviction & Authority",
+        severity: hedgeHits.length >= 4 ? "high" : "medium",
+        signal: `Self-minimizing qualifiers (${Array.from(new Set(hedgeHits.map((s) => s.toLowerCase()))).slice(0, 3).join(", ")})`,
+        recruiterReaction:
+          "Vague words like 'various', 'etc.', or 'familiar with' trigger doubt about real hands-on depth.",
+        fixStrategy:
+          "Replace 'various/etc.' with the exact 2–3 tools, channels, or customer segments you handled.",
+      });
+    }
+
+    // 3. Trust Calibration (Hype vs. Grounded Proof)
+    const hypeHits = cleanText.match(UNGROUNDED_HYPE) || [];
+    const metricHits =
+      cleanText.match(/(?:[$₹€£]?\d+(?:[.,]\d+)?%|\b\d+\s*(?:clients|accounts|reps|engineers|days|hours|months|lpa|cr|k|m)\b)/gi) || [];
+    const trustCalibrationScore = Math.max(
+      25,
+      Math.min(100, 88 - hypeHits.length * 14 + Math.min(12, metricHits.length * 2))
+    );
+
+    if (hypeHits.length >= 1 && metricHits.length < 2) {
+      hiddenRejectionTriggers.push({
+        id: "trust_skepticism",
+        dimension: "Credibility Calibration",
+        severity: "high",
+        signal: `High-hype adjectives (${hypeHits.slice(0, 2).join(", ")}) without numeric baselines`,
+        recruiterReaction:
+          "Triggers immediate interviewer skepticism—claims sound inflated without before/after numbers.",
+        fixStrategy:
+          "Strip the adjective and state the raw scale (e.g., team size, ticket volume, revenue, or SLA).",
+      });
+    }
+
+    // 4. 7-Second Cognitive Friction & Opening-Verb Monotony
+    const longBullets = segments.filter((s) => s.split(/\s+/).length > 28);
+    const openers = segments
+      .map((s) => (s.split(/\s+/)[0] || "").toLowerCase().replace(/[^a-z]/g, ""))
+      .filter((w) => w.length > 2);
+    const openerCounts = {};
+    let repeatedOpeners = 0;
+    for (const op of openers) {
+      openerCounts[op] = (openerCounts[op] || 0) + 1;
+      if (openerCounts[op] === 3) repeatedOpeners++;
+    }
+
+    const cognitiveFrictionScore = Math.max(
+      25,
+      Math.min(100, 100 - longBullets.length * 10 - repeatedOpeners * 12)
+    );
+
+    if (longBullets.length >= 2) {
+      hiddenRejectionTriggers.push({
+        id: "cognitive_fatigue",
+        dimension: "7-Second Scannability",
+        severity: "medium",
+        signal: `${longBullets.length} dense wall-of-text bullets exceed 28 words`,
+        recruiterReaction:
+          "Causes eye fatigue during a 7-second screen; key wins get buried in long clauses.",
+        fixStrategy:
+          "Split dense paragraphs into crisp 12–20 word operator statements leading with the outcome.",
+      });
+    }
+
+    if (repeatedOpeners >= 1) {
+      hiddenRejectionTriggers.push({
+        id: "stagnation_monotony",
+        dimension: "Trajectory & Variety",
+        severity: "low",
+        signal: "Identical opening verbs repeated across multiple bullets",
+        recruiterReaction:
+          "Creates a 'Groundhog Day' impression of repetitive routine rather than growing scope.",
+        fixStrategy:
+          "Vary action verbs to highlight distinct dimensions (e.g., building, fixing, scaling, training).",
+      });
+    }
+
+    // 5. Psychological Posture Alignment (Resume vs. Target JD)
+    const resumePosture = detectPsychologicalPosture(cleanText);
+    const targetJdPosture = jdText ? detectPsychologicalPosture(jdText) : null;
+    let postureAlignment = "aligned";
+
+    if (targetJdPosture && targetJdPosture.signalStrength >= 2) {
+      const isMismatch =
+        (resumePosture.key === "custodian" &&
+          (targetJdPosture.key === "builder" || targetJdPosture.key === "hunter")) ||
+        (resumePosture.key === "builder" && targetJdPosture.key === "operator" && resumePosture.scores.operator === 0);
+
+      if (isMismatch) {
+        postureAlignment = "mismatch";
+        hiddenRejectionTriggers.push({
+          id: "posture_mismatch",
+          dimension: "Psychological Role Fit",
+          severity: "high",
+          signal: `Resume reads like a "${resumePosture.label}" while JD seeks a "${targetJdPosture.label}"`,
+          recruiterReaction:
+            "Hiring manager feels a subconscious temperament mismatch even when technical keywords overlap.",
+          fixStrategy: `Reframe your verified experience to highlight ${targetJdPosture.label.toLowerCase()} traits (initiative, ownership, and measurable outcomes).`,
+        });
+      }
+    }
+
+    const psychologicalImpactScore = Math.round(
+      agencyScore * 0.35 +
+        convictionScore * 0.2 +
+        trustCalibrationScore * 0.25 +
+        cognitiveFrictionScore * 0.2 -
+        (postureAlignment === "mismatch" ? 10 : 0)
+    );
+
+    return {
+      psychologicalImpactScore: Math.max(0, Math.min(100, psychologicalImpactScore)),
+      agencyScore,
+      agencyLabel,
+      convictionScore,
+      trustCalibrationScore,
+      cognitiveFrictionScore,
+      resumePosture,
+      targetJdPosture,
+      postureAlignment,
+      hiddenRejectionTriggers,
+    };
+  }
+
+  /* ---------------------------------------------------------
+     7. Unified Stylometric + Psychometric Text Analyzer
+     --------------------------------------------------------- */
   function analyzeText(text, options = {}) {
     const cleanText = String(text || "").trim();
     if (!cleanText) {
@@ -301,6 +530,7 @@
           buzzwordHits: 0,
           syntacticHits: 0,
         },
+        psychology: analyzePsychologicalImpact("", [], ""),
       };
     }
 
@@ -317,8 +547,7 @@
       }
     }
     if (matchedBuzzwords.length > 0) {
-      const p = Math.min(35, matchedBuzzwords.length * 4);
-      penalty += p;
+      penalty += Math.min(35, matchedBuzzwords.length * 4);
       flags.push({
         type: "buzzword",
         severity: matchedBuzzwords.length >= 3 ? "high" : "medium",
@@ -378,6 +607,13 @@
       });
     }
 
+    // 6. Deep Psychological Impact & Hidden Rejection Triggers
+    const psychology = analyzePsychologicalImpact(
+      cleanText,
+      segments,
+      options.jdText || ""
+    );
+
     const humanScore = Math.max(0, Math.min(100, Math.round(100 - penalty)));
     const verdict =
       humanScore >= 88
@@ -397,11 +633,13 @@
         buzzwordHits: matchedBuzzwords.length,
         syntacticHits,
       },
+      psychology,
     };
   }
 
   /* ---------------------------------------------------------
-     6. Deterministic Humanizer & Buzzword Scrubber
+     8. Deterministic Humanizer & Buzzword Scrubber
+        (Preserves Truth: Never Inflates "Assisted" to "Owned")
      --------------------------------------------------------- */
   function capitalizeFirst(str) {
     if (!str) return "";
@@ -412,7 +650,6 @@
     let text = String(rawText || "");
     if (!text.trim()) return text;
 
-    // 1. Replace AI verbs with plain operator verbs
     for (const [pattern, replacement] of CORE_VERB_REPLACEMENTS) {
       text = text.replace(pattern, (match) => {
         const isCap = match[0] === match[0].toUpperCase();
@@ -420,17 +657,18 @@
       });
     }
 
-    // 2. Apply any dynamically synced daily replacements
     for (const pair of runtimeLexicon.extraReplacements) {
       if (pair && pair.find && typeof pair.replace === "string") {
         try {
-          const rx = new RegExp(`\\b${pair.find.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "gi");
+          const rx = new RegExp(
+            `\\b${pair.find.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`,
+            "gi"
+          );
           text = text.replace(rx, pair.replace);
         } catch (_) {}
       }
     }
 
-    // 3. Strip hollow syntactic AI crutches line by line
     const lines = text.split(/\r?\n/).map((line) => {
       let cleaned = line;
       const bulletPrefixMatch = cleaned.match(/^(\s*[•\-*▪]\s*)/);
@@ -443,10 +681,15 @@
         }
       }
 
-      // Remove empty hollow modifiers
       body = body
-        .replace(/\b(?:seamlessly|meticulously|tirelessly|relentlessly|proactively|strategically)\s+/gi, "")
-        .replace(/\b(?:results-driven|detail-oriented|dynamic|seasoned)\s+(?=(?:professional|leader|specialist|manager|executive))/gi, "")
+        .replace(
+          /\b(?:seamlessly|meticulously|tirelessly|relentlessly|proactively|strategically)\s+/gi,
+          ""
+        )
+        .replace(
+          /\b(?:results-driven|detail-oriented|dynamic|seasoned)\s+(?=(?:professional|leader|specialist|manager|executive))/gi,
+          ""
+        )
         .replace(/\s{2,}/g, " ")
         .replace(/\s+([,.;])/g, "$1")
         .trim();
@@ -462,7 +705,7 @@
   }
 
   /* ---------------------------------------------------------
-     7. Full Structured Resume Scrubber & Source-Lock Audit
+     9. Full Structured Resume Scrubber & Psychometric Audit
      --------------------------------------------------------- */
   function auditAndScrubResume(resumeObj, options = {}) {
     if (!resumeObj || typeof resumeObj !== "object") {
@@ -528,7 +771,6 @@
     };
   }
 
-  // Hydrate cached trends immediately & schedule non-blocking daily sync
   loadCachedLexicon();
   setTimeout(() => {
     syncDailyTrends(false).catch(() => {});
