@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#f8fafc" />
-  <title>TalentOS — Global Remote Career Intelligence</title>
+  <title>TalentOS — Resume Auditor</title>
   <link rel="stylesheet" href="styles.css" />
     <link rel="manifest" href="/manifest.json" />
   <meta name="mobile-web-app-capable" content="yes" />
@@ -14,19 +14,6 @@
   <link rel="apple-touch-icon" href="/api/icon?size=192" />
 </head>
 <body>
-    <div id="bootSplash" class="boot-splash" aria-hidden="true">
-    <div class="boot-splash-card">
-      <div class="boot-splash-logo">
-        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 2L2 7l10 5 10-5-10-5z"/>
-          <path d="M2 17l10 5 10-5"/>
-          <path d="M2 12l10 5 10-5"/>
-        </svg>
-      </div>
-      <span class="boot-splash-title">TalentOS</span>
-    </div>
-    </div>
-  <div class="app-shell">
     <!-- Top Navigation -->
     <header class="topbar">
       <div class="brand">
@@ -37,17 +24,13 @@
             <path d="M2 12l10 5 10-5"/>
           </svg>
         </div>
-        <div>
-          <span class="brand-name">TalentOS</span>
-                    <span class="brand-tag">Resume Auditor</span>
-        </div>
       </div>
 
       <!-- Public Mode Top Actions -->
       <div id="publicTopActions" class="top-actions hidden">
         <span class="privacy-pill">
           <span class="pulse-dot" aria-hidden="true"></span>
-          <span>Live AI Audit</span>
+          <span>Live Audit</span>
         </span>
         <button type="button" id="openAdminBtn" class="pill-btn pill-muted" title="Admin Workbench">
                   <button type="button" id="installAppBtn" class="pill-btn hidden" title="Install Mobile App">
@@ -75,7 +58,7 @@
          ========================================================= -->
     <main id="candidateIntakeView" class="main-container hidden">
       <section class="hero-block">
-        <h1>Global Remote Readiness Audit</h1>
+        <h1>Global Resume Auditing</h1>
         <p>Upload your resume and remote preferences to get your instant Remote-Fit Compatibility Report and benchmark your global readiness.</p>
       </section>
 
@@ -162,7 +145,7 @@
           </label>
 
           <label class="field-group">
-            <span class="field-label">Email &amp; WhatsApp Number *</span>
+            <span class="field-label">Email *</span>
             <input type="text" id="intakeContact" class="text-input" placeholder="e.g., priya@email.com | +91 98765 43210" />
           </label>
 
@@ -211,7 +194,7 @@
           <label class="consent-row">
             <input type="checkbox" id="intakeConsentCheck" class="consent-checkbox" />
             <span class="consent-text">
-              I consent to the AI analysis and secure storage of my resume and career details for remote readiness benchmarking and global job matching.
+              I consent to the analysis and secure storage of my resume and career details for remote readiness benchmarking.
             </span>
           </label>
         </div>
