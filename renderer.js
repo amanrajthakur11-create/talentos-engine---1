@@ -1,13 +1,24 @@
 /* =========================================================
-   TalentOS V2.0 — Segment 5: CSP-Safe Executive Briefing Renderer
-   Zero inline <style> or style="" attributes (100% CSP compliant).
-   Renders epistemic badges, credentials/awards, calibration merger,
-   and sticky mobile bottom action dock.
+   TalentOS V3.1 — 100-Point Forensic Report & Gap-Closure UI
+   - Renders 100-Point Zero-Sum Score Hero & 4 Weighted Pillars
+   - Renders Company DNA Archetype & 3-Perspective Rejection Autopsy
+   - Renders Verified Strengths & Up-to-50 Negative-Mark Q&A Cards
+   - Live Keystroke Score Reclamation (e.g., 64/100 -> 100/100)
+     without re-rendering DOM or losing mobile keyboard focus
+   - Single Export Toolbar (Copy, .MD, Share) + Step 2 Launch
    ========================================================= */
 
 (function initTalentOSRenderer() {
-  function escapeHtml(value) {
-    return String(value ?? "")
+  "use strict";
+
+  let activeReport = null;
+  let activeFilter = "all"; // "all" | "unanswered" | "critical" | "answered"
+
+  /* ---------------------------------------------------------
+     1. Security & Formatting Helpers
+     --------------------------------------------------------- */
+  function escapeHtml(str) {
+    return String(str || "")
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
@@ -15,408 +26,562 @@
       .replace(/'/g, "&#39;");
   }
 
-  function safeFilename(name, ext) {
-    const clean =
-      String(name || "Candidate")
-        .trim()
-        .replace(/[^a-zA-Z0-9]+/g, "_")
-        .replace(/^_+|_+$/g, "") || "Candidate";
-    return `${clean}_TalentOS.${ext}`;
+  function formatSeverityLabel(sev) {
+    const s = String(sev || "major").toLowerCase();
+    if (s === "critical") return "Critical Gap";
+    if (s === "minor") return "Polish";
+    return "Major Gap";
   }
 
-  function triggerDownload(content, filename, mimeType) {
-    const blob = new Blob([content], { type: mimeType });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    setTimeout(() => URL.revokeObjectURL(url), 1200);
-  }
-
-  async function copyToClipboard(text) {
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(text);
-      return;
+  function getSavedQaMap() {
+    if (window.TalentOSAIEngine && typeof window.TalentOSAIEngine.getState === "function") {
+      return window.TalentOSAIEngine.getState().qaAnswers || {};
     }
-    const ta = document.createElement("textarea");
-    ta.value = text;
-    ta.className = "sr-only";
-    document.body.appendChild(ta);
-    ta.focus();
-    ta.select();
-    document.execCommand("copy");
-    document.body.removeChild(ta);
+    return {};
   }
 
-  function buildCandidateOutreachMessage(report) {
-    const firstName = (report?.snapshot?.full_name || "there").trim().split(/\s+/)[0];
-    const questions = report?.surgical_gap_questions || [];
-    if (!questions.length) {
-      return `Hi ${firstName}, your Master Remote Profile is 100% calibrated and ready for global remote job matching.`;
+  function getCurrentSummary() {
+    if (window.TalentOSAIEngine && typeof window.TalentOSAIEngine.getLiveScoreSummary === "function") {
+      return window.TalentOSAIEngine.getLiveScoreSummary();
     }
-    const numbered = questions.map((q, idx) => `${idx + 1}. ${q}`).join("\n");
-    return [
-      `Hi ${firstName}, I completed the initial audit of your resume for global remote roles.`,
-      `Before I calibrate your target profile and start matching roles, please reply with quick answers to these ${questions.length} details:`,
-      "",
-      numbered,
-    ].join("\n");
+    const init = Number(activeReport?.initialScore) || 0;
+    return {
+      initialScore: init,
+      projectedScore: init,
+      totalReclaimed: 0,
+      answeredCount: 0,
+      totalQuestions: Array.isArray(activeReport?.deductions) ? activeReport.deductions.length : 0,
+      remainingGapPoints: Math.max(0, 100 - init),
+    };
   }
 
-  function handleCopyQuestions(triggerEl) {
-    const report = window.TalentOSState?.auditReport;
-    if (!report) return;
-    copyToClipboard(buildCandidateOutreachMessage(report)).then(() => {
-      if (!triggerEl) return;
-      const original = triggerEl.textContent;
-      triggerEl.textContent = "Copied ✓";
-      setTimeout(() => {
-        triggerEl.textContent = original;
-      }, 1800);
+  /* ---------------------------------------------------------
+     2. Live Score & Card State Sync (Zero Focus Loss)
+     --------------------------------------------------------- */
+  function syncLiveScoreDisplays() {
+    const summary = getCurrentSummary();
+
+    const dialNumEl = document.getElementById("reportLiveProjectedNum");
+    if (dialNumEl) {
+      dialNumEl.innerHTML = `${summary.projectedScore}<span> / 100</span>`;
+    }
+
+    const reclaimPillEl = document.getElementById("reportReclaimBadge");
+    if (reclaimPillEl) {
+      if (summary.totalReclaimed > 0) {
+        reclaimPillEl.textContent = `Initial ${summary.initialScore} → +${summary.totalReclaimed} pts reclaimed (${summary.answeredCount}/${summary.totalQuestions} answered)`;
+      } else {
+        reclaimPillEl.textContent = `Initial ${summary.initialScore}/100 · Answer questions below to reclaim up to +${summary.remainingGapPoints} pts`;
+      }
+    }
+
+    const qaProgressEl = document.getElementById("qaProgressSummary");
+    if (qaProgressEl) {
+      qaProgressEl.textContent = `${summary.answeredCount} of ${summary.totalQuestions} answered · +${summary.totalReclaimed} pts reclaimed`;
+    }
+
+    const launchHeadlineEl = document.getElementById("reclaimedScoreHeadline");
+    if (launchHeadlineEl) {
+      launchHeadlineEl.textContent =
+        summary.totalReclaimed > 0
+          ? `Projected Match: ${summary.projectedScore} / 100 (+${summary.totalReclaimed} pts reclaimed)`
+          : `Projected Match: ${summary.projectedScore} / 100 (Answer questions above to boost up to 100/100)`;
+    }
+  }
+
+  function applyQuestionFilter(filterMode) {
+    activeFilter = filterMode;
+    const filterBtns = document.querySelectorAll("[data-qa-filter]");
+    filterBtns.forEach((btn) => {
+      const isMatch = btn.getAttribute("data-qa-filter") === filterMode;
+      btn.classList.toggle("active", isMatch);
+      btn.classList.toggle("pill-muted", !isMatch);
+    });
+
+    const cards = document.querySelectorAll(".qa-card[data-qid]");
+    cards.forEach((card) => {
+      const isAnswered = card.classList.contains("is-answered");
+      const severity = card.getAttribute("data-severity") || "major";
+      let visible = true;
+
+      if (filterMode === "unanswered") visible = !isAnswered;
+      else if (filterMode === "answered") visible = isAnswered;
+      else if (filterMode === "critical") visible = severity === "critical";
+
+      card.classList.toggle("hidden", !visible);
     });
   }
 
-  function handleDownloadMd() {
-    const state = window.TalentOSState;
-    if (!state?.reportMarkdown) return;
-    triggerDownload(
-      state.reportMarkdown,
-      safeFilename(state.auditReport?.snapshot?.full_name, "md"),
-      "text/markdown;charset=utf-8"
+  /* ---------------------------------------------------------
+     3. Build Plain-Text / Markdown Report for Copy, .MD & Share
+     --------------------------------------------------------- */
+  function buildMarkdownReport() {
+    if (!activeReport) return "";
+    const summary = getCurrentSummary();
+    const qaMap = getSavedQaMap();
+    const lines = [];
+
+    lines.push(`# TalentOS 100-Point Forensic Compatibility Report`);
+    lines.push(`- **Target Company:** ${activeReport.companyName}`);
+    lines.push(`- **Target Role:** ${activeReport.targetRoleTitle}`);
+    lines.push(`- **Candidate:** ${activeReport.candidateProfile?.fullName || "Candidate"}`);
+    lines.push(
+      `- **Compatibility Score:** ${summary.initialScore}/100 (Projected with Answers: ${summary.projectedScore}/100)`
     );
-  }
+    lines.push("");
 
-  function handleDownloadJson() {
-    const state = window.TalentOSState;
-    if (!state?.reportJson) return;
-    triggerDownload(
-      state.reportJson,
-      safeFilename(state.auditReport?.snapshot?.full_name, "json"),
-      "application/json;charset=utf-8"
-    );
-  }
+    if (activeReport.executiveVerdict) {
+      lines.push(`## Executive Verdict`);
+      lines.push(activeReport.executiveVerdict);
+      lines.push("");
+    }
 
-  function ensureStickyDock() {
-    if (document.getElementById("talentosStickyDock")) return;
-    const dock = document.createElement("div");
-    dock.id = "talentosStickyDock";
-    dock.className = "sticky-dock";
-    dock.innerHTML = `
-      <button type="button" id="dockCopyBtn" class="dock-btn dock-btn-primary">Copy Gap Qs</button>
-      <button type="button" id="dockMdBtn" class="dock-btn">.MD</button>
-      <button type="button" id="dockJsonBtn" class="dock-btn">.JSON</button>
-      <button type="button" id="dockTopBtn" class="dock-btn">↑ Top</button>
-    `;
-    document.body.appendChild(dock);
+    lines.push(`## 4-Pillar Score Breakdown`);
+    const p = activeReport.pillars || {};
+    for (const key of ["roleExecution", "skillsAndTools", "psychologyAndSeniority", "atsAndScannability"]) {
+      if (p[key]) {
+        lines.push(`- **${p[key].label}:** ${p[key].score} / ${p[key].max}`);
+      }
+    }
+    lines.push("");
 
-    document.getElementById("dockCopyBtn").addEventListener("click", function () {
-      handleCopyQuestions(this);
-    });
-    document.getElementById("dockMdBtn").addEventListener("click", handleDownloadMd);
-    document.getElementById("dockJsonBtn").addEventListener("click", handleDownloadJson);
-    document.getElementById("dockTopBtn").addEventListener("click", () => {
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    });
-  }
+    if (activeReport.companyDna) {
+      lines.push(`## Company DNA & Psychological Archetype`);
+      lines.push(`- **Archetype:** ${activeReport.companyDna.archetype}`);
+      lines.push(`- **Hiring Stage:** ${activeReport.companyDna.hiringStage}`);
+      lines.push(`- **Core Business Pain:** ${activeReport.companyDna.coreBusinessPain}`);
+      lines.push("");
+    }
 
-  function bindToolbarActions() {
-    const copyBtn = document.getElementById("copyQuestionsBtn");
-    const mdBtn = document.getElementById("downloadMdBtn");
-    const jsonBtn = document.getElementById("downloadJsonBtn");
+    if (activeReport.rejectionAutopsy) {
+      lines.push(`## 3-Perspective Silent Rejection Autopsy`);
+      lines.push(`- **ATS Filter:** ${activeReport.rejectionAutopsy.atsFilter}`);
+      lines.push(`- **Hiring Manager:** ${activeReport.rejectionAutopsy.hiringManager}`);
+      lines.push(`- **Peer Operator:** ${activeReport.rejectionAutopsy.peerOperator}`);
+      lines.push("");
+    }
 
-    if (copyBtn && !copyBtn.dataset.bound) {
-      copyBtn.dataset.bound = "true";
-      copyBtn.addEventListener("click", function () {
-        handleCopyQuestions(this);
+    if (Array.isArray(activeReport.strengths) && activeReport.strengths.length > 0) {
+      lines.push(`## Verified Strengths & Evidence`);
+      activeReport.strengths.forEach((s) => {
+        lines.push(`- **${s.requirement}** (${s.tier}): ${s.evidence}`);
+      });
+      lines.push("");
+    }
+
+    if (Array.isArray(activeReport.deductions) && activeReport.deductions.length > 0) {
+      lines.push(`## Negative-Mark Deductions & Gap-Closure Questions`);
+      activeReport.deductions.forEach((d, i) => {
+        const ans = qaMap[d.id]?.answer ? `\n  - **Candidate Answer:** ${qaMap[d.id].answer}` : "";
+        lines.push(
+          `${i + 1}. **[-${d.pointsLost} pts · ${d.pillar}] ${d.gapTitle}**\n   - *Why it hurts:* ${d.whyItHurts}\n   - *Diagnostic Question:* ${d.question}${ans}`
+        );
       });
     }
-    if (mdBtn && !mdBtn.dataset.bound) {
-      mdBtn.dataset.bound = "true";
-      mdBtn.addEventListener("click", handleDownloadMd);
+
+    return lines.join("\n");
+  }
+
+  /* ---------------------------------------------------------
+     4. Wire Export Bar & Step 2 Resume Builder Trigger
+     --------------------------------------------------------- */
+  function wireReportToolbarOnce() {
+    const copyBtn = document.getElementById("copyReportBtn");
+    const mdBtn = document.getElementById("downloadReportMdBtn");
+    const shareBtn = document.getElementById("shareReportBtn");
+    const launchBtn = document.getElementById("launchBuilderBtn");
+
+    if (copyBtn && !copyBtn.dataset.wired) {
+      copyBtn.dataset.wired = "1";
+      copyBtn.addEventListener("click", async () => {
+        const md = buildMarkdownReport();
+        if (!md) return;
+        try {
+          await navigator.clipboard.writeText(md);
+          const orig = copyBtn.textContent;
+          copyBtn.textContent = "Copied ✓";
+          setTimeout(() => {
+            copyBtn.textContent = orig;
+          }, 1800);
+        } catch (_) {}
+      });
     }
-    if (jsonBtn && !jsonBtn.dataset.bound) {
-      jsonBtn.dataset.bound = "true";
-      jsonBtn.addEventListener("click", handleDownloadJson);
+
+    if (mdBtn && !mdBtn.dataset.wired) {
+      mdBtn.dataset.wired = "1";
+      mdBtn.addEventListener("click", () => {
+        const md = buildMarkdownReport();
+        if (!md) return;
+        const summary = getCurrentSummary();
+        const safeCompany = (activeReport?.companyName || "Target")
+          .replace(/[^a-zA-Z0-9_-]+/g, "_")
+          .slice(0, 32);
+        const filename = `TalentOS_Audit_${safeCompany}_${summary.projectedScore}of100.md`;
+
+        const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      });
+    }
+
+    if (shareBtn && !shareBtn.dataset.wired) {
+      shareBtn.dataset.wired = "1";
+      shareBtn.addEventListener("click", async () => {
+        if (!activeReport) return;
+        const summary = getCurrentSummary();
+        const shareTitle = `TalentOS Match Report — ${activeReport.companyName} (${summary.projectedScore}/100)`;
+        const shareText = `${shareTitle}\nRole: ${activeReport.targetRoleTitle}\n\n${buildMarkdownReport()}`;
+
+        if (navigator.share) {
+          try {
+            await navigator.share({
+              title: shareTitle,
+              text: shareText.slice(0, 3500),
+            });
+            return;
+          } catch (err) {
+            if (err && err.name === "AbortError") return;
+          }
+        }
+
+        try {
+          await navigator.clipboard.writeText(shareText);
+          const orig = shareBtn.textContent;
+          shareBtn.textContent = "Copied to Share ✓";
+          setTimeout(() => {
+            shareBtn.textContent = orig;
+          }, 2000);
+        } catch (_) {}
+      });
+    }
+
+    if (launchBtn && !launchBtn.dataset.wired) {
+      launchBtn.dataset.wired = "1";
+      launchBtn.addEventListener("click", async () => {
+        if (!window.TalentOSAIEngine || typeof window.TalentOSAIEngine.buildAlignedResume !== "function") {
+          return;
+        }
+        const spinner = document.getElementById("builderSpinner");
+        const label = document.getElementById("builderBtnLabel");
+        const origLabel = label ? label.textContent : "Build 100% JD-Aligned Resume →";
+
+        try {
+          launchBtn.disabled = true;
+          spinner?.classList.remove("hidden");
+          if (label) label.textContent = "Weaving Human-Written Resume...";
+
+          await window.TalentOSAIEngine.buildAlignedResume({
+            onStatusUpdate: (msg) => {
+              if (label) label.textContent = msg;
+            },
+          });
+        } catch (err) {
+          const banner = document.getElementById("intakeBanner") || document.getElementById("statusBanner");
+          if (banner) {
+            banner.textContent = err?.message || "Unable to build tailored resume. Please retry.";
+            banner.className = "alert-banner alert-error";
+          } else {
+            alert(err?.message || "Unable to build tailored resume. Please retry.");
+          }
+        } finally {
+          launchBtn.disabled = false;
+          spinner?.classList.add("hidden");
+          if (label) label.textContent = origLabel;
+        }
+      });
     }
   }
 
-  window.renderTalentOSReport = function (report) {
-    bindToolbarActions();
-    ensureStickyDock();
+  /* ---------------------------------------------------------
+     5. Main Forensic Report Renderer
+     --------------------------------------------------------- */
+  function renderTalentOSReport(report, rawResumeText = "", resumeMeta = null) {
+    if (!report || typeof report !== "object") return;
+    activeReport = report;
+    activeFilter = "all";
 
-    const container = document.getElementById("reportContent");
     const reportSection = document.getElementById("reportSection");
-    const rawDrawer = document.getElementById("rawTextDrawer");
-    if (!container || !report) return;
+    const reportContent = document.getElementById("reportContent");
+    const buildBanner = document.getElementById("buildResumeBanner");
+    const rawTextEl = document.getElementById("rawTextContent");
+    const studioSection = document.getElementById("resumeStudioSection");
 
-    const s = report.snapshot || {};
-    const r = report.remote_audit || {};
-    const score = Math.max(1, Math.min(10, Math.round(Number(r.remote_readiness_score) || 5)));
+    if (!reportSection || !reportContent) return;
 
-    let tierClass = "tier-mid";
-    let tierLabel = "Needs Remote Tuning";
-    let fillClass = "fill-mid";
-    if (score >= 8) {
-      tierClass = "tier-high";
-      tierLabel = "Global Remote Ready";
-      fillClass = "fill-high";
-    } else if (score <= 4) {
-      tierClass = "tier-low";
-      tierLabel = "High Screening Friction";
-      fillClass = "fill-low";
-    }
+    // Hide Resume Studio if user re-ran a fresh audit
+    studioSection?.classList.add("hidden");
 
-    const contactChips = [s.location, s.email, s.phone, s.linkedin_or_portfolio]
-      .filter((v) => v && v.toLowerCase() !== "not provided" && v.toLowerCase() !== "missing")
-      .map((v) => `<span class="meta-chip">${escapeHtml(v)}</span>`)
-      .join("");
+    const savedQa = getSavedQaMap();
+    const summary = getCurrentSummary();
+    const p = report.pillars || {};
+    const dna = report.companyDna || {};
+    const autopsy = report.rejectionAutopsy || {};
+    const strengths = Array.isArray(report.strengths) ? report.strengths : [];
+    const deductions = Array.isArray(report.deductions) ? report.deductions : [];
 
-    const roleChips = (s.best_fit_remote_roles || [])
-      .map((role) => `<span class="role-chip">${escapeHtml(role)}</span>`)
-      .join("");
+    const pillarKeys = [
+      "roleExecution",
+      "skillsAndTools",
+      "psychologyAndSeniority",
+      "atsAndScannability",
+    ];
 
-    const experienceHtml = (report.experience_breakdown || [])
-      .map((exp) => {
-        const validTags = ["Verified", "Derived", "Inferred", "Missing", "Conflicting"];
-        const tag = validTags.includes(exp.tag) ? exp.tag : "Inferred";
-        const bullets = (exp.key_outcomes || [])
-          .map((b) => `<li>${escapeHtml(b)}</li>`)
-          .join("");
+    const pillarsHtml = pillarKeys
+      .map((key) => {
+        const item = p[key] || { score: 0, max: 25, label: key };
+        const pct = item.max > 0 ? Math.round((item.score / item.max) * 100) : 0;
         return `
-          <div class="exp-item">
-            <div class="exp-header">
-              <div>
-                <div class="exp-role">${escapeHtml(exp.role_title)}</div>
-                <div class="exp-company">${escapeHtml(exp.company)} · ${escapeHtml(exp.duration)}</div>
-              </div>
-              <span class="ep-badge ep-${tag}">${tag}</span>
+          <div class="pillar-item">
+            <div class="pillar-top">
+              <span>${escapeHtml(item.label)}</span>
+              <span>${item.score} / ${item.max}</span>
             </div>
-            <ul class="clean-list">${bullets}</ul>
-            <div class="audit-note"><strong>Audit:</strong> ${escapeHtml(exp.audit_note)}</div>
+            <div class="pillar-track">
+              <div class="pillar-fill" style="width: ${pct}%"></div>
+            </div>
           </div>
         `;
       })
       .join("");
 
-    const eduList = report.education_and_credentials || [];
-    const langList = report.languages || [];
-    const eduHtml = eduList.length
-      ? eduList
-          .map(
-            (ed) => `
-          <div class="edu-row">
-            <div class="edu-title">${escapeHtml(ed.credential)}</div>
-            <div class="edu-sub">${escapeHtml(ed.institution)} · ${escapeHtml(ed.year_or_status)} · ${escapeHtml(ed.score_or_detail)}</div>
-          </div>`
-          )
-          .join("")
-      : `<div class="edu-sub">No formal degrees or certifications listed.</div>`;
+    const latentListHtml =
+      Array.isArray(dna.latentExpectations) && dna.latentExpectations.length > 0
+        ? `<ul style="margin: 8px 0 0; padding-left: 18px; color: var(--text-secondary); font-size: 0.85rem;">
+            ${dna.latentExpectations.map((x) => `<li style="margin-bottom:4px;">${escapeHtml(x)}</li>`).join("")}
+           </ul>`
+        : "";
 
-    const langHtml = langList.length
-      ? langList.map((l) => `<span class="skill-tag">${escapeHtml(l)}</span>`).join("")
-      : `<span class="skill-tag">Not specified</span>`;
+    const strengthsHtml =
+      strengths.length > 0
+        ? strengths
+            .map(
+              (s) => `
+              <div class="pillar-item" style="margin-bottom:8px;">
+                <div class="pillar-top">
+                  <span>${escapeHtml(s.requirement)}</span>
+                  <span class="preflight-pill">${escapeHtml(s.tier)}</span>
+                </div>
+                <div style="font-size:0.84rem; color:var(--text-secondary);">${escapeHtml(s.evidence)}</div>
+              </div>
+            `
+            )
+            .join("")
+        : `<p style="margin:0; font-size:0.85rem; color:var(--text-muted);">No direct strengths isolated yet—answer the diagnostic questions below to unlock full alignment.</p>`;
 
-    const fixesHtml = (r.top_3_fixes || [])
-      .map((fix) => `<li>${escapeHtml(fix)}</li>`)
+    const deductionsHtml = deductions
+      .map((d, idx) => {
+        const existing = savedQa[d.id] || {};
+        const answerVal = existing.answer || "";
+        const isAnswered = answerVal.trim().length > 0;
+        const reclaimedPts = Number(existing.pointsReclaimed) || 0;
+        const badgeText = isAnswered
+          ? `+${reclaimedPts} / ${d.pointsLost} pts Reclaimed ✓`
+          : `-${d.pointsLost} pts · ${formatSeverityLabel(d.severity)}`;
+        const tipText = existing.coachingTip || d.answerHint || "";
+
+        return `
+          <article class="qa-card ${isAnswered ? "is-answered" : ""}" data-qid="${escapeHtml(
+          d.id
+        )}" data-severity="${escapeHtml(d.severity)}">
+            <div class="qa-card-top">
+              <span id="badge_${escapeHtml(d.id)}" class="deduction-pill">${escapeHtml(badgeText)}</span>
+              <span class="qa-category-tag">${escapeHtml(d.pillar)} → ${escapeHtml(
+          d.targetSection
+        )}</span>
+            </div>
+            <div class="qa-gap-title">${idx + 1}. ${escapeHtml(d.gapTitle)}</div>
+            <div style="font-size:0.8rem; color:var(--text-muted); margin-bottom:6px;">
+              <strong>Silent Penalty:</strong> ${escapeHtml(d.whyItHurts)}
+            </div>
+            <p class="qa-question-text">${escapeHtml(d.question)}</p>
+            <textarea
+              id="input_${escapeHtml(d.id)}"
+              class="qa-answer-input"
+              data-qa-input="${escapeHtml(d.id)}"
+              placeholder="Write your honest, real-world answer with tools, numbers, or workflow details..."
+            >${escapeHtml(answerVal)}</textarea>
+            <div id="tip_${escapeHtml(
+              d.id
+            )}" style="margin-top:6px; font-size:0.77rem; color:var(--text-secondary);">
+              ${escapeHtml(tipText)}
+            </div>
+          </article>
+        `;
+      })
       .join("");
 
-    const hardSkillsHtml = (r.hard_skills || [])
-      .map((sk) => `<span class="skill-tag">${escapeHtml(sk)}</span>`)
-      .join("");
-
-    const toolsHtml = (r.tools_and_platforms || [])
-      .map((tl) => `<span class="skill-tag">${escapeHtml(tl)}</span>`)
-      .join("");
-
-    const asyncHtml = (r.async_remote_signals || []).length
-      ? r.async_remote_signals
-          .map((sig) => `<span class="skill-tag">${escapeHtml(sig)}</span>`)
-          .join("")
-      : `<span class="skill-tag">No explicit async/remote proof detected</span>`;
-
-    const atsRisks = r.ats_formatting_risks || [];
-    const atsHtml = atsRisks.length
-      ? `<div class="ats-warn-box"><strong>ATS Risks:</strong><ul class="clean-list ats-warn-list">${atsRisks
-          .map((w) => `<li>${escapeHtml(w)}</li>`)
-          .join("")}</ul></div>`
-      : `<div class="ats-ok-box">✓ Clean ATS structure — no table or header traps detected.</div>`;
-
-    const dealbreakers = report.missing_dealbreakers || [];
-    const dealbreakersHtml = dealbreakers.length
-      ? `<ul class="clean-list">${dealbreakers.map((d) => `<li>${escapeHtml(d)}</li>`).join("")}</ul>`
-      : `<div class="ats-ok-box">✓ All remote deal-breakers (timezone, notice, compensation, tools) verified.</div>`;
-
-    const questions = report.surgical_gap_questions || [];
-    const questionsHtml = questions.length
-      ? `<ol class="clean-list">${questions.map((q) => `<li>${escapeHtml(q)}</li>`).join("")}</ol>`
-      : `<div class="ats-ok-box">✓ All profile gaps closed — Master Profile ready for Engine 2 Job-Fit Scoring.</div>`;
-
-    container.innerHTML = `
-      <!-- Card 1: Candidate Snapshot -->
-      <article class="rep-card">
-        <div class="cand-top">
-          <div>
-            <h3 class="cand-name">${escapeHtml(s.full_name)}</h3>
-            <div class="cand-domain">${escapeHtml(s.primary_domain)}</div>
+    reportContent.innerHTML = `
+      <!-- 1. 100-Point Score Hero & 4-Pillar Breakdown -->
+      <div class="score-hero-card">
+        <div class="score-dial-box">
+          <div style="font-size:0.72rem; font-weight:800; text-transform:uppercase; letter-spacing:0.05em; color:var(--text-muted); margin-bottom:6px;">
+            COMPATIBILITY SCORE
           </div>
-          <span class="exp-pill">${escapeHtml(s.total_experience_years)}</span>
-        </div>
-
-        <div class="meta-grid">${contactChips}</div>
-
-        <div class="positioning-box">${escapeHtml(s.positioning_summary)}</div>
-
-        <div>
-          <div class="skill-group-label">Target Remote Role Positioning</div>
-          <div class="role-targets">${roleChips}</div>
-        </div>
-      </article>
-
-      <!-- Card 2: Remote-Readiness Audit -->
-      <article class="rep-card">
-        <div class="rep-section-title">
-          <span>Remote-Readiness Audit</span>
-          <span class="score-tier ${tierClass}">${tierLabel}</span>
-        </div>
-
-        <div class="score-row">
-          <div class="score-big">${score}<span> / 10</span></div>
-        </div>
-        <div class="score-track">
-          <div class="score-fill ${fillClass} score-w-${score}"></div>
-        </div>
-
-        <div class="fixes-box">
-          <div class="fixes-title">Top 3 High-Leverage Fixes</div>
-          <ol class="clean-list">${fixesHtml}</ol>
-        </div>
-
-        ${atsHtml}
-
-        <div>
-          <div class="skill-group-label">Core Hard Skills</div>
-          <div class="tag-cloud">${hardSkillsHtml}</div>
+          <div id="reportLiveProjectedNum" class="score-big-num">
+            ${summary.projectedScore}<span> / 100</span>
+          </div>
+          <div id="reportReclaimBadge" class="score-reclaim-pill">
+            Initial ${summary.initialScore}/100 · Answer questions below to reclaim up to +${summary.remainingGapPoints} pts
+          </div>
         </div>
 
         <div>
-          <div class="skill-group-label">Tools &amp; Platforms</div>
-          <div class="tag-cloud">${toolsHtml}</div>
+          <div class="dna-chip-row">
+            <span class="dna-badge">${escapeHtml(report.companyName)}</span>
+            <span class="dna-badge">${escapeHtml(report.targetRoleTitle)}</span>
+            ${
+              report.candidateProfile?.fullName
+                ? `<span class="dna-badge">${escapeHtml(report.candidateProfile.fullName)}</span>`
+                : ""
+            }
+          </div>
+          <p style="margin:0 0 12px; font-size:0.9rem; color:var(--text); font-weight:500;">
+            ${escapeHtml(report.executiveVerdict)}
+          </p>
+          <div class="pillar-grid">
+            ${pillarsHtml}
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. Company DNA & Latent Hiring-Pain Decoder -->
+      <section class="card">
+        <div class="card-header">
+          <div class="step-title">
+            <span class="step-badge">DNA</span>
+            <h2>Company Psychological Archetype &amp; Latent Signals</h2>
+          </div>
+          <span class="format-tag">${escapeHtml(dna.archetype || "Operator")}</span>
+        </div>
+        <p style="margin:0 0 6px; font-size:0.88rem;">
+          <strong>Core Business Pain to Solve:</strong> ${escapeHtml(dna.coreBusinessPain || "")}
+        </p>
+        <p style="margin:0; font-size:0.83rem; color:var(--text-muted);">
+          <strong>Hiring Stage:</strong> ${escapeHtml(dna.hiringStage || "")}
+        </p>
+        ${latentListHtml}
+      </section>
+
+      <!-- 3. 3-Perspective Silent Rejection Autopsy -->
+      <section class="card">
+        <div class="card-header">
+          <div class="step-title">
+            <span class="step-badge">RISK</span>
+            <h2>Silent Rejection Autopsy (Pre-Mortem Simulation)</h2>
+          </div>
+          <span class="format-tag">3 Screening Lenses</span>
+        </div>
+        <div class="autopsy-grid">
+          <div class="autopsy-card">
+            <div class="autopsy-role">01 · ATS &amp; Sourcing Filter</div>
+            <p class="autopsy-quote">${escapeHtml(autopsy.atsFilter || "")}</p>
+          </div>
+          <div class="autopsy-card">
+            <div class="autopsy-role">02 · Skeptical Hiring Manager</div>
+            <p class="autopsy-quote">${escapeHtml(autopsy.hiringManager || "")}</p>
+          </div>
+          <div class="autopsy-card">
+            <div class="autopsy-role">03 · Senior Peer Operator</div>
+            <p class="autopsy-quote">${escapeHtml(autopsy.peerOperator || "")}</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. Verified Strengths -->
+      <section class="card">
+        <div class="card-header">
+          <div class="step-title">
+            <span class="step-badge">PROOF</span>
+            <h2>Verified Resume Strengths (${strengths.length})</h2>
+          </div>
+          <span class="format-tag">Evidence-Locked</span>
+        </div>
+        ${strengthsHtml}
+      </section>
+
+      <!-- 5. Interactive Negative-Mark Diagnostic Questions (Up to 50) -->
+      <section class="card">
+        <div class="card-header qa-section-header">
+          <div class="step-title">
+            <span class="step-badge">Q&amp;A</span>
+            <h2>Negative-Mark Gap Closure (${deductions.length} Questions)</h2>
+          </div>
+          <span id="qaProgressSummary" class="format-tag">
+            ${summary.answeredCount} of ${summary.totalQuestions} answered · +${summary.totalReclaimed} pts reclaimed
+          </span>
         </div>
 
-        <div>
-          <div class="skill-group-label">Async &amp; Distributed Signals</div>
-          <div class="tag-cloud">${asyncHtml}</div>
+        <p style="margin:0 0 12px; font-size:0.85rem; color:var(--text-secondary);">
+          Every point deducted from 100 is mapped below. Answer with real tools, workflows, and numbers from your experience—your score updates live toward <strong>100/100</strong> and feeds directly into your customized resume.
+        </p>
+
+        <div class="studio-controls-bar" style="margin-bottom:14px;">
+          <button type="button" class="pill-btn active" data-qa-filter="all">All (${deductions.length})</button>
+          <button type="button" class="pill-btn pill-muted" data-qa-filter="unanswered">Unanswered</button>
+          <button type="button" class="pill-btn pill-muted" data-qa-filter="critical">Critical (-4+ pts)</button>
+          <button type="button" class="pill-btn pill-muted" data-qa-filter="answered">Answered</button>
         </div>
-      </article>
 
-      <!-- Card 3: Verified Experience Breakdown -->
-      <article class="rep-card">
-        <h3 class="rep-section-title">Epistemic Experience Audit</h3>
-        ${experienceHtml}
-      </article>
-
-      <!-- Card 4: Education, Certifications & Languages -->
-      <article class="rep-card">
-        <h3 class="rep-section-title">Education, Certifications &amp; Languages</h3>
-        ${eduHtml}
-        <div>
-          <div class="skill-group-label">Languages</div>
-          <div class="tag-cloud">${langHtml}</div>
+        <div style="display:flex; flex-direction:column; gap:12px;">
+          ${deductionsHtml}
         </div>
-      </article>
-
-      <!-- Card 5: Missing Deal-Breakers -->
-      <article class="rep-card">
-        <h3 class="rep-section-title">Remote Deal-Breakers Check</h3>
-        ${dealbreakersHtml}
-      </article>
-
-      <!-- Card 6: Surgical Gap Questions & Interactive Calibration -->
-      <article class="rep-card gap-card">
-        <h3 class="rep-section-title">Surgical Gap Questions</h3>
-                <p class="gap-hint">${
-          window.TalentOSState?.isPublicMode
-            ? "Prepare clear, quantified answers to these questions before your recruiter screening call to push your score to 9–10/10."
-            : "Tap <strong>Copy Gap Qs</strong> to send this checklist, then paste the replies below to lock in a 100% Verified Master Profile."
-        }</p>
-        ${questionsHtml}
-
-        <div class="calibrate-box">
-          <label for="gapRepliesInput" class="calibrate-label">Paste Candidate Replies to Upgrade Profile</label>
-          <textarea
-            id="gapRepliesInput"
-            class="calibrate-textarea"
-            placeholder="Example: 1) Used HubSpot & Ceipal CRM, placed 12 candidates... 2) Available full US EST overlap, immediate joiner... 3) Floor: $1,800/month..."
-          ></textarea>
-          <button type="button" id="calibrateBtn" class="calibrate-btn">
-            Merge Replies &amp; Upgrade to Master Profile
-          </button>
-        </div>
-      </article>
+      </section>
     `;
 
-    const calibrateBtn = document.getElementById("calibrateBtn");
-    const repliesInput = document.getElementById("gapRepliesInput");
-    if (calibrateBtn && repliesInput) {
-      calibrateBtn.addEventListener("click", async () => {
-        const replies = repliesInput.value.trim();
-        const state = window.TalentOSState || {};
-        const banner = document.getElementById("statusBanner");
-
-        if (!replies) {
-          if (banner) {
-            banner.textContent = "Paste the answers to the gap questions above before merging.";
-            banner.className = "alert-banner alert-error";
-          }
-          repliesInput.focus();
-          return;
-        }
-
-        try {
-          calibrateBtn.disabled = true;
-          calibrateBtn.textContent = "Merging Verified Facts & Syncing Vault...";
-
-          const calibrated = await window.TalentOSAIEngine.calibrateWithAnswers(
-            state.auditReport,
-            replies
-          );
-
-          state.auditReport = calibrated.report;
-          state.reportMarkdown = calibrated.markdown;
-          state.reportJson = calibrated.jsonString;
-
-          window.renderTalentOSReport(calibrated.report);
-
-          if (typeof window.persistTalentOSProfile === "function") {
-            await window.persistTalentOSProfile(calibrated.report);
-          }
-
-          if (banner) {
-            banner.textContent = `Master Profile Calibrated & Synced (${calibrated.usedModel}) — New Remote Score: ${calibrated.report.remote_audit.remote_readiness_score}/10.`;
-            banner.className = "alert-banner alert-success";
-          }
-        } catch (err) {
-          if (banner) {
-            banner.textContent = err.message || "Calibration failed.";
-            banner.className = "alert-banner alert-error";
-          }
-        } finally {
-          const btnNow = document.getElementById("calibrateBtn");
-          if (btnNow) {
-            btnNow.disabled = false;
-            btnNow.textContent = "Merge Replies & Upgrade to Master Profile";
-          }
-        }
+    // Wire filter buttons
+    reportContent.querySelectorAll("[data-qa-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        applyQuestionFilter(btn.getAttribute("data-qa-filter") || "all");
       });
+    });
+
+    // Wire live keystroke Q&A evaluation without re-rendering DOM
+    reportContent.querySelectorAll("textarea[data-qa-input]").forEach((textarea) => {
+      textarea.addEventListener("input", () => {
+        const qid = textarea.getAttribute("data-qa-input");
+        if (!qid || !window.TalentOSAIEngine) return;
+
+        const deduction = deductions.find((item) => item.id === qid);
+        const result = window.TalentOSAIEngine.evaluateQaAnswer(qid, textarea.value);
+        const qRes = result.questionResult || {};
+
+        const cardEl = reportContent.querySelector(`.qa-card[data-qid="${qid}"]`);
+        const badgeEl = document.getElementById(`badge_${qid}`);
+        const tipEl = document.getElementById(`tip_${qid}`);
+
+        const hasText = textarea.value.trim().length > 0;
+        cardEl?.classList.toggle("is-answered", hasText);
+
+        if (badgeEl && deduction) {
+          badgeEl.textContent = hasText
+            ? `+${qRes.pointsReclaimed || 0} / ${deduction.pointsLost} pts Reclaimed ✓`
+            : `-${deduction.pointsLost} pts · ${formatSeverityLabel(deduction.severity)}`;
+        }
+        if (tipEl && deduction) {
+          tipEl.textContent = hasText ? qRes.coachingTip || deduction.answerHint : deduction.answerHint;
+        }
+
+        syncLiveScoreDisplays();
+      });
+    });
+
+    if (rawTextEl) {
+      rawTextEl.textContent = rawResumeText || "";
     }
 
-    if (rawDrawer) rawDrawer.open = false;
+    buildBanner?.classList.remove("hidden");
     reportSection.classList.remove("hidden");
-    reportSection.scrollIntoView({ behavior: "smooth", block: "start" });
-  };
+    wireReportToolbarOnce();
+    syncLiveScoreDisplays();
 
-  bindToolbarActions();
+    reportSection.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  window.renderTalentOSReport = renderTalentOSReport;
 })();
