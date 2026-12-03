@@ -24,7 +24,7 @@
         </div>
         <div>
           <span class="brand-name">TalentOS</span>
-          <span id="brandSubtitle" class="brand-tag">Forensic JD Matcher</span>
+          <span id="brandSubtitle" class="brand-tag">Forensic JD Studio</span>
         </div>
       </div>
 
@@ -92,30 +92,27 @@
               ></textarea>
               <div class="textarea-meta">
                 <span id="jdWordCount">0 words</span>
+                <button type="button" id="jdClearBtn" class="btn-link hidden">Clear</button>
                 <span class="meta-hint">Full JD yields highest accuracy</span>
               </div>
             </label>
 
-            <div class="optional-drawer-wrap">
-              <button
-                type="button"
-                id="jdContextToggleBtn"
-                class="btn-link context-toggle-btn"
-                aria-expanded="false"
-              >
-                + Add extra hiring context or recruiter clues (optional)
-              </button>
-              <div id="jdContextDrawer" class="hidden">
+            <!-- Native Expandable Optional HR / Recruiter Context Box -->
+            <details id="jdContextDetails" class="optional-details">
+              <summary class="context-toggle-summary">
+                + Add optional HR details or hiring context
+              </summary>
+              <div class="optional-details-body">
                 <label class="field-group">
-                  <span class="field-label">Extra Role Clues / Hiring Manager Focus</span>
+                  <span class="field-label">HR / Recruiter Notes &amp; Extra Role Clues (Optional)</span>
                   <textarea
                     id="jdExtraContext"
                     class="mini-textarea"
-                    placeholder="Optional: recruiter notes, team stage, compensation range, or specific skills to emphasize..."
+                    placeholder="Paste HR/recruiter notes, team stage, interview focus, compensation range, or specific skills to emphasize..."
                   ></textarea>
                 </label>
               </div>
-            </div>
+            </details>
           </div>
         </section>
 
@@ -184,6 +181,7 @@
             ></textarea>
             <div class="textarea-meta">
               <span id="intakePasteCount">0 words</span>
+              <button type="button" id="intakePasteClearBtn" class="btn-link hidden">Clear</button>
             </div>
           </div>
         </section>
@@ -218,7 +216,7 @@
         </div>
 
         <p class="cta-trust-note">
-          Zero-hallucination evidence lock · Automatic contact extraction ·
+          Zero-hallucination evidence lock · Auto-extracts resume details ·
           <a href="/privacy.html" class="helper-link">Privacy &amp; Data Protection</a>
         </p>
       </div>
@@ -453,10 +451,6 @@
   <div id="exitToast" class="exit-toast hidden" role="status" aria-live="polite">
     Press back again to exit TalentOS
   </div>
-
-  <footer class="app-footer">
-    <a href="/privacy.html" class="helper-link">Privacy Policy &amp; Data Protection</a>
-  </footer>
 
   <!-- External Modular Scripts (Strict CSP Compliant, Zero CDN Dependencies) -->
   <script src="shell.js"></script>
