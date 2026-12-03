@@ -1,15 +1,19 @@
 /* =========================================================
-   TalentOS V3.2 — Multimodal Vision PDF Extractor
+   TalentOS V4.0 — Multi-Model Multimodal Vision PDF Extractor
    Endpoint: POST /api/extract-pdf
-   Reads Canva, scanned, and custom-font PDFs natively via
-   Gemini Multimodal Vision (gemini-3.5-flash-lite -> 3.6-flash)
+   Cascades across Gemini 4 & 3.8/3.5 Vision models to transcribe
+   Canva, scanned, and custom-font PDFs verbatim.
    ========================================================= */
 
 export const config = {
   maxDuration: 60,
 };
 
-const VISION_MODELS = ["gemini-3.5-flash-lite", "gemini-3.6-flash"];
+const VISION_MODELS = [
+  "gemini-4-hydrogen",
+  "gemini-3.8-flash",
+  "gemini-3.5-flash-lite",
+];
 
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
@@ -44,6 +48,9 @@ Do NOT summarize, paraphrase, omit, or add commentary. Output ONLY the extracted
     let lastError = "PDF Vision extraction failed.";
 
     for (const model of VISION_MODELS) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 24000);
+
       try {
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
           apiKey
@@ -52,6 +59,7 @@ Do NOT summarize, paraphrase, omit, or add commentary. Output ONLY the extracted
         const response = await fetch(url, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
           body: JSON.stringify({
             contents: [
               {
@@ -73,6 +81,8 @@ Do NOT summarize, paraphrase, omit, or add commentary. Output ONLY the extracted
           }),
         });
 
+        clearTimeout(timer);
+
         if (!response.ok) {
           const errTxt = await response.text().catch(() => "");
           lastError = `${model} (${response.status}): ${errTxt.slice(0, 140)}`;
@@ -91,6 +101,7 @@ Do NOT summarize, paraphrase, omit, or add commentary. Output ONLY the extracted
           });
         }
       } catch (err) {
+        clearTimeout(timer);
         lastError = err?.message || lastError;
       }
     }
