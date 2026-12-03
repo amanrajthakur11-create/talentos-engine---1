@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#f8fafc" />
-  <title>TalentOS — Resume Auditor</title>
+  <title>TalentOS — Forensic JD Match &amp; Human Resume Studio</title>
   <link rel="stylesheet" href="styles.css" />
   <link rel="manifest" href="/manifest.json" />
   <meta name="apple-mobile-web-app-title" content="TalentOS" />
@@ -24,15 +24,16 @@
         </div>
         <div>
           <span class="brand-name">TalentOS</span>
-          <span class="brand-tag">Resume Auditor</span>
+          <span id="brandSubtitle" class="brand-tag">Forensic JD Matcher</span>
         </div>
       </div>
 
       <!-- Public Mode Top Actions -->
-      <div id="publicTopActions" class="top-actions hidden">
+      <div id="publicTopActions" class="top-actions">
+        <span id="offlineBadge" class="offline-pill hidden">Offline</span>
         <span class="privacy-pill">
           <span class="pulse-dot" aria-hidden="true"></span>
-          <span>Live Audit</span>
+          <span>Live Engine</span>
         </span>
         <button type="button" id="openAdminBtn" class="pill-btn pill-muted" title="Admin Workbench">
           Admin
@@ -51,105 +52,8 @@
     </header>
 
     <!-- =========================================================
-         VIEW A: PUBLIC REAL-TIME REMOTE-FIT AUDIT & INTAKE (DEFAULT)
+         VIEW A: SINGLE-PURPOSE 2-COLUMN JD + RESUME WORKSPACE
          ========================================================= -->
-    <main id="candidateIntakeView" class="main-container">
-      <section class="hero-block">
-        <h1>Global Resume Auditing</h1>
-        <p>Upload your resume and remote preferences to get your instant Remote-Fit Compatibility Report and benchmark your global readiness.</p>
-      </section>
-
-      <!-- Step 1: Candidate Resume -->
-      <section class="card" aria-labelledby="intakeDocHeading">
-        <div class="card-header">
-          <div class="step-title">
-            <span class="step-badge">01</span>
-            <h2 id="intakeDocHeading">Your Resume</h2>
-          </div>
-          <span class="format-tag">PDF · Vision · DOCX · Text</span>
-        </div>
-
-        <div class="segmented-tabs" role="tablist">
-          <button type="button" id="intakeTabFileBtn" class="seg-tab active" role="tab" aria-selected="true">
-            Upload File (.pdf / .docx)
-          </button>
-          <button type="button" id="intakeTabTextBtn" class="seg-tab" role="tab" aria-selected="false">
-            Paste Resume Text
-          </button>
-        </div>
-
-        <div id="intakeFilePanel">
-          <label for="intakeFileInput" id="intakeDropZone" class="upload-zone" tabindex="0">
-            <input
-              type="file"
-              id="intakeFileInput"
-              class="sr-only"
-              accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-            />
-            <div class="upload-icon" aria-hidden="true">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                <polyline points="17 8 12 3 7 8"/>
-                <line x1="12" y1="3" x2="12" y2="15"/>
-              </svg>
-            </div>
-            <span class="upload-primary">Tap to upload your latest resume</span>
-            <span class="upload-secondary">Supports text PDFs, Canva PDFs &amp; Word (.docx) up to 10 MB</span>
-          </label>
-
-          <div id="intakeFilePreview" class="file-card hidden">
-            <div class="file-info">
-              <div id="intakeFileBadge" class="file-ext">PDF</div>
-              <div class="file-text">
-                <div id="intakeFileName" class="file-name">resume.pdf</div>
-                <div id="intakeFileMeta" class="file-meta">Ready</div>
-              </div>
-            </div>
-            <button type="button" id="intakeRemoveFileBtn" class="icon-btn danger-hover" aria-label="Remove file">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="18" y1="6" x2="6" y2="18"/>
-                <line x1="6" y1="6" x2="18" y2="18"/>
-              </svg>
-            </button>
-          </div>
-        </div>
-
-        <div id="intakeTextPanel" class="hidden">
-          <textarea
-            id="intakePasteInput"
-            class="resume-textarea"
-            placeholder="Paste your complete resume text here..."
-          ></textarea>
-          <div class="textarea-meta">
-            <span id="intakePasteCount">0 words</span>
-          </div>
-        </div>
-      </section>
-
-      <!-- Step 2: 4 Remote Deal-Breakers & DPDP Consent -->
-      <section class="card" aria-labelledby="intakePrefsHeading">
-        <div class="card-header">
-          <div class="step-title">
-            <span class="step-badge">02</span>
-            <h2 id="intakePrefsHeading">Remote Alignment &amp; Consent</h2>
-          </div>
-        </div>
-
-        <div class="form-stack">
-          <label class="field-group">
-            <span class="field-label">Full Name *</span>
-            <input type="text" id="intakeFullName" class="text-input" placeholder="e.g., Priya Sharma" />
-          </label>
-
-          <label class="field-group">
-            <span class="field-label">Email *</span>
-            <input type="text" id="intakeContact" class="text-input" placeholder="e.g., priya@email.com | +91 98765 43210" />
-          </label>
-
-          <label class="field-group">
-            <span class="field-label">Target Remote Role(s) *</span>
-            <input type="text" id="intakeTargetRoles" class="text-input" placeholder="e.g., Customer Success Manager, B2B Account Executive" />
-          </label>
     <main id="candidateIntakeView" class="main-container">
       <section class="hero-block">
         <h1>JD-to-Resume Forensic Match &amp; Builder</h1>
@@ -157,7 +61,7 @@
       </section>
 
       <div class="split-workspace">
-        <!-- Column 1: Target Company & Job Description -->
+        <!-- Column 1: Target Role & Company Intelligence -->
         <section id="jdInputCard" class="card workspace-col" aria-labelledby="jdColHeading">
           <div class="card-header">
             <div class="step-title">
@@ -188,7 +92,7 @@
               ></textarea>
               <div class="textarea-meta">
                 <span id="jdWordCount">0 words</span>
-                <span class="meta-hint">Full JD yields highest precision</span>
+                <span class="meta-hint">Full JD yields highest accuracy</span>
               </div>
             </label>
 
@@ -207,7 +111,7 @@
                   <textarea
                     id="jdExtraContext"
                     class="mini-textarea"
-                    placeholder="Paste any extra notes: recruiter message, team stage, target salary band, or specific tools to emphasize..."
+                    placeholder="Optional: recruiter notes, team stage, compensation range, or specific skills to emphasize..."
                   ></textarea>
                 </label>
               </div>
@@ -285,7 +189,7 @@
         </section>
       </div>
 
-      <!-- Unified Action Bar -->
+      <!-- Unified Action Bar & Live 4-Stage Progress -->
       <div class="match-cta-bar">
         <div id="intakeBanner" class="alert-banner hidden" role="alert" aria-live="polite"></div>
 
@@ -294,12 +198,98 @@
           <span id="intakeBtnLabel">Run 100-Point Forensic Match</span>
         </button>
 
+        <div id="auditProgressCard" class="pipeline progress-card hidden" aria-live="polite">
+          <div class="pipe-step" data-stage="parse">
+            <span class="pipe-dot"></span>
+            <span>1. Extracting Resume Structure &amp; Contacts</span>
+          </div>
+          <div class="pipe-step" data-stage="decode">
+            <span class="pipe-dot"></span>
+            <span>2. Decoding Company DNA &amp; Latent JD Signals</span>
+          </div>
+          <div class="pipe-step" data-stage="autopsy">
+            <span class="pipe-dot"></span>
+            <span>3. Running 100-Point Audit &amp; Rejection Autopsy</span>
+          </div>
+          <div class="pipe-step" data-stage="questions">
+            <span class="pipe-dot"></span>
+            <span>4. Crafting Precision Gap-Closure Questions</span>
+          </div>
+        </div>
+
         <p class="cta-trust-note">
-          Evidence-locked analysis · Auto-extracts resume details ·
+          Zero-hallucination evidence lock · Automatic contact extraction ·
           <a href="/privacy.html" class="helper-link">Privacy &amp; Data Protection</a>
         </p>
       </div>
     </main>
+
+    <!-- =========================================================
+         STEP 1 OUTPUT: 100-POINT FORENSIC REPORT & Q&A GAP CLOSURE
+         ========================================================= -->
+    <section id="reportSection" class="report-wrapper shared-report-wrap hidden" aria-live="polite">
+      <div class="report-toolbar">
+        <h2>100-Point Forensic Compatibility Report</h2>
+        <div class="export-actions">
+          <button type="button" id="copyReportBtn" class="btn-secondary">Copy</button>
+          <button type="button" id="downloadReportMdBtn" class="btn-secondary">.MD</button>
+          <button type="button" id="shareReportBtn" class="btn-secondary">Share</button>
+        </div>
+      </div>
+
+      <div id="reportContent" class="report-body"></div>
+
+      <!-- Step 2 Conversion Bridge -->
+      <div id="buildResumeBanner" class="builder-launch-card hidden">
+        <div class="builder-launch-info">
+          <span class="launch-eyebrow">STEP 2 · HUMAN-MIND SYNTHESIZER</span>
+          <h3 id="reclaimedScoreHeadline">Projected Match: 100 / 100</h3>
+          <p>Weave your verified resume facts and diagnostic answers into a natural, zero-buzzword resume tailored specifically for this role.</p>
+        </div>
+        <button type="button" id="launchBuilderBtn" class="btn-primary builder-launch-btn">
+          <span id="builderSpinner" class="spinner hidden" aria-hidden="true"></span>
+          <span id="builderBtnLabel">Build 100% JD-Aligned Resume →</span>
+        </button>
+      </div>
+
+      <details id="rawTextDrawer" class="raw-drawer">
+        <summary>Inspect Raw ATS Extracted Text</summary>
+        <pre id="rawTextContent"></pre>
+      </details>
+    </section>
+
+    <!-- =========================================================
+         STEP 2 OUTPUT: HUMAN-MIND RESUME STUDIO & EXPORTERS
+         ========================================================= -->
+    <section id="resumeStudioSection" class="report-wrapper studio-wrapper hidden" aria-live="polite">
+      <div class="studio-topbar">
+        <button type="button" id="backToReportBtn" class="btn-secondary">← Back to Audit</button>
+        <span id="studioScorePill" class="studio-score-badge">100/100 Match</span>
+        <div class="studio-export-group">
+          <button type="button" id="copyFullResumeBtn" class="btn-secondary">Copy All</button>
+          <button type="button" id="downloadDocxBtn" class="btn-secondary">.DOCX</button>
+          <button type="button" id="downloadPdfBtn" class="btn-primary-sm">.PDF</button>
+        </div>
+      </div>
+
+      <div id="studioEditorialBanner" class="editorial-notes-card"></div>
+
+      <div class="studio-controls-bar">
+        <button type="button" id="toggleTruthDiffBtn" class="pill-btn pill-muted">
+          Truth Diff: OFF
+        </button>
+        <button type="button" id="toggleDefenseSheetBtn" class="pill-btn">
+          Interview Defense Shield
+        </button>
+        <button type="button" id="regenerateResumeBtn" class="pill-btn pill-muted">
+          Re-Synthesize
+        </button>
+      </div>
+
+      <div id="resumeCanvas" class="resume-canvas"></div>
+
+      <div id="defenseSheetDrawer" class="defense-sheet-card hidden"></div>
+    </section>
 
     <!-- =========================================================
          VIEW B: SERVER-VERIFIED ADMIN AUTH GATE (?admin=1)
@@ -313,17 +303,22 @@
           </svg>
         </div>
         <h1 id="pinGateTitle" class="pin-title">Admin Authentication</h1>
-        <p class="pin-desc">Enter your Admin Passcode to access your candidate cloud vault and calibration workbench.</p>
+        <p class="pin-desc">Enter your Admin Passcode to access your candidate cloud vault and intelligence workbench.</p>
 
         <div class="pin-fields">
-          <input
-            type="password"
-            id="adminPinInput"
-            class="pin-input"
-            placeholder="••••••"
-            autocomplete="new-password"
-            aria-label="Admin Passcode"
-          />
+          <div class="pin-input-wrap">
+            <input
+              type="password"
+              id="adminPinInput"
+              class="pin-input"
+              placeholder="••••••"
+              autocomplete="new-password"
+              aria-label="Admin Passcode"
+            />
+            <button type="button" id="pinToggleVisBtn" class="pin-eye-btn" aria-label="Show or hide passcode">
+              Show
+            </button>
+          </div>
         </div>
 
         <div id="pinErrorMsg" class="alert-banner alert-error hidden" role="alert"></div>
@@ -334,7 +329,7 @@
         </button>
 
         <div class="pin-footer">
-          <button type="button" id="backToPublicBtn" class="btn-link">← Back to Public Remote Audit</button>
+          <button type="button" id="backToPublicBtn" class="btn-link">← Back to Forensic JD Matcher</button>
         </div>
       </section>
     </main>
@@ -345,20 +340,31 @@
     <main id="adminWorkbench" class="main-container hidden">
       <section class="hero-block">
         <h1>Admin Intelligence Workbench</h1>
-        <p>Review incoming candidate audits, calibrate Master Profiles, and export client-ready briefs.</p>
+        <p>Inspect incoming candidate JD matches, review Q&amp;A gap closures, and download tailored resumes.</p>
       </section>
 
       <!-- Cloud Vault & Incoming Candidate Submissions -->
       <div id="vaultMountPoint"></div>
 
-      <!-- Direct Admin Resume Audit Tool -->
+      <!-- Direct Admin JD-to-Resume Audit Tool -->
       <section class="card" aria-labelledby="uploadHeading">
         <div class="card-header">
           <div class="step-title">
             <span class="step-badge">DIRECT</span>
-            <h2 id="uploadHeading">Direct Admin Resume Audit</h2>
+            <h2 id="uploadHeading">Direct Admin Forensic Audit</h2>
           </div>
           <span class="format-tag">PDF · Vision · DOCX · Text</span>
+        </div>
+
+        <div class="form-stack">
+          <label class="field-group">
+            <span class="field-label">Target Company &amp; Job Description (Optional for General Audit)</span>
+            <textarea
+              id="adminJdInput"
+              class="mini-textarea"
+              placeholder="Paste target Company Name + JD to run a 100-point match, or leave blank for a standalone epistemic audit..."
+            ></textarea>
+          </label>
         </div>
 
         <div class="segmented-tabs" role="tablist">
@@ -423,7 +429,7 @@
 
         <button type="button" id="analyzeBtn" class="btn-primary" disabled>
           <span id="btnSpinner" class="spinner hidden" aria-hidden="true"></span>
-          <span id="btnLabel">Run Epistemic Resume Audit</span>
+          <span id="btnLabel">Run Forensic Audit</span>
         </button>
 
         <div id="pipelineSteps" class="pipeline hidden" aria-label="Processing stages">
@@ -433,48 +439,33 @@
           </div>
           <div class="pipe-step" data-step="audit">
             <span class="pipe-dot"></span>
-            <span>2. 5-Tag Forensic Scrubbing</span>
+            <span>2. 100-Point Forensic Scrubbing</span>
           </div>
           <div class="pipe-step" data-step="render">
             <span class="pipe-dot"></span>
-            <span>3. Executive Briefing &amp; Vault Sync</span>
+            <span>3. Briefing &amp; Cloud Vault Sync</span>
           </div>
         </div>
       </section>
     </main>
+  </div>
 
-    <!-- =========================================================
-         SHARED INTELLIGENCE BRIEFING OUTPUT (PUBLIC + ADMIN)
-         ========================================================= -->
-    <section id="reportSection" class="report-wrapper shared-report-wrap hidden" aria-live="polite">
-      <div class="report-toolbar">
-        <h2>Remote-Fit Compatibility Report</h2>
-        <div class="export-actions">
-          <button type="button" id="copyQuestionsBtn" class="btn-secondary">Copy Gap Qs</button>
-          <button type="button" id="downloadMdBtn" class="btn-secondary">.MD</button>
-          <button type="button" id="downloadJsonBtn" class="btn-secondary">.JSON</button>
-        </div>
-      </div>
-
-      <div id="reportContent" class="report-body"></div>
-
-      <details id="rawTextDrawer" class="raw-drawer">
-        <summary>Inspect Raw ATS Extracted Text</summary>
-        <pre id="rawTextContent"></pre>
-      </details>
-    </section>
+  <div id="exitToast" class="exit-toast hidden" role="status" aria-live="polite">
+    Press back again to exit TalentOS
   </div>
 
   <footer class="app-footer">
     <a href="/privacy.html" class="helper-link">Privacy Policy &amp; Data Protection</a>
   </footer>
 
-  <!-- External Modular Scripts (Strict CSP Compliant) -->
+  <!-- External Modular Scripts (Strict CSP Compliant, Zero CDN Dependencies) -->
   <script src="shell.js"></script>
   <script src="extractor.js"></script>
+  <script src="human-scrubber.js"></script>
   <script src="ai-engine.js"></script>
-  <script src="cloud-vault.js"></script>
   <script src="renderer.js"></script>
+  <script src="resume-studio.js"></script>
+  <script src="cloud-vault.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
