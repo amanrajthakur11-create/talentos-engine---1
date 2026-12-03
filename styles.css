@@ -1366,7 +1366,7 @@ body {
   }
 }
 /* =========================================================
-   SEGMENT 1: First-Touch Launch, Header & Tactile Polish
+   SEGMENT 1 (v2): Instant First-Frame Paint & Smooth Launch
    ========================================================= */
 .hidden {
   display: none !important;
@@ -1376,45 +1376,78 @@ body {
   display: none !important;
 }
 
+/* Always render public interface on Frame 1 unless Admin mode is active */
+body:not([data-mode="admin"]) #publicTopActions {
+  display: flex !important;
+}
+
+body:not([data-mode="admin"]) main > section:first-of-type,
+body:not([data-mode="admin"]) #publicView,
+body:not([data-mode="admin"]) #intakeSection,
+body:not([data-mode="admin"]) #intakeCard {
+  display: block !important;
+}
+
+/* Smooth, eye-matched launch curtain (zero dark-to-white flash) */
 .boot-splash {
   position: fixed;
   inset: 0;
   z-index: 9999;
-  background: #0f172a;
+  background: #f8fafc;
   display: flex;
   align-items: center;
   justify-content: center;
   pointer-events: none;
-  animation: talentSplashFade 0.45s cubic-bezier(0.22, 1, 0.36, 1) 0.12s forwards;
+  opacity: 1;
+  transition: opacity 0.36s cubic-bezier(0.16, 1, 0.3, 1),
+              transform 0.36s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: talentSplashSafeAutoHide 0.38s cubic-bezier(0.16, 1, 0.3, 1) 0.45s forwards;
+}
+
+.boot-splash.is-ready {
+  opacity: 0;
+  transform: scale(1.02);
 }
 
 .boot-splash-card {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
+  animation: talentLogoBreath 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .boot-splash-logo {
-  width: 56px;
-  height: 56px;
-  border-radius: 16px;
-  background: linear-gradient(135deg, #2563eb, #1d4ed8);
+  width: 60px;
+  height: 60px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 55%, #2563eb 100%);
   color: #ffffff;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 12px 28px rgba(37, 99, 235, 0.38);
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.16);
 }
 
 .boot-splash-title {
-  color: #f8fafc;
-  font-size: 1.05rem;
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  color: #0f172a;
+  font-size: 1.12rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
 }
 
-@keyframes talentSplashFade {
+@keyframes talentLogoBreath {
+  0% {
+    opacity: 0.4;
+    transform: scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes talentSplashSafeAutoHide {
   0% {
     opacity: 1;
     visibility: visible;
@@ -1426,7 +1459,7 @@ body {
 }
 
 .topbar {
-  background: rgba(248, 250, 252, 0.94);
+  background: rgba(248, 250, 252, 0.96);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   gap: 8px;
@@ -1479,3 +1512,5 @@ button:active:not(:disabled),
   transform: scale(0.97);
   transition: transform 0.08s ease;
 }
+
+  
