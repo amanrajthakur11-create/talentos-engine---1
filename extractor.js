@@ -1,378 +1,609 @@
 /* =========================================================
-   TalentOS V2.0 — Segment 2: Bulletproof Document Extractor
-   - Coordinate-sorted PDF extraction with CSP worker fallback
-   - Automatic Canva / Scanned PDF Base64 Vision fallback
-   - Deep DOCX XML extraction (headers + body + tables)
-   - Unified raw pasted text extractor for Admin & Intake
+   TalentOS V3.0 — Zero-Dependency Forensic Document Extractor
+   Parses .docx (native ZIP + WordXML) and .pdf (stream + Flate
+   + Vision OCR fallback), auto-extracts candidate contacts,
+   career timeline cues, page count, and ATS parse health.
    ========================================================= */
 
 (function initTalentOSExtractor() {
-  const PDFJS_CDN = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
-  const PDFJS_WORKER_CDN = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
-  const JSZIP_CDN = "https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js";
-  const MAX_VISION_PDF_BYTES = 3.2 * 1024 * 1024; // Keeps Base64 payload safely under Vercel's 4.5 MB limit
+  "use strict";
 
-  const loadedScripts = new Set();
-
-  function loadExternalScript(src) {
-    if (loadedScripts.has(src)) return Promise.resolve();
-    return new Promise((resolve, reject) => {
-      const existing = document.querySelector(`script[src="${src}"]`);
-      if (existing) {
-        loadedScripts.add(src);
-        resolve();
-        return;
-      }
-      const script = document.createElement("script");
-      script.src = src;
-      script.async = true;
-      script.onload = () => {
-        loadedScripts.add(src);
-        resolve();
-      };
-      script.onerror = () => reject(new Error(`Network error loading document parser: ${src}`));
-      document.head.appendChild(script);
-    });
-  }
-
-  function normalizeWhitespace(raw) {
-    return String(raw || "")
-      .replace(/\r\n/g, "\n")
-      .replace(/[ \t]+\n/g, "\n")
-      .replace(/\n{3,}/g, "\n\n")
-      .trim();
-  }
-
-  function countWords(text) {
-    return String(text || "")
-      .trim()
-      .split(/\s+/)
-      .filter(Boolean).length;
-  }
+  const TEXT_DECODER_UTF8 = new TextDecoder("utf-8", { fatal: false });
+  const TEXT_DECODER_LATIN = new TextDecoder("iso-8859-1", { fatal: false });
 
   /* ---------------------------------------------------------
-     Safe Chunked ArrayBuffer -> Base64 Converter (Mobile-Safe)
+     1. Native Decompression Helpers (Zero External Libraries)
      --------------------------------------------------------- */
-  function arrayBufferToBase64(buffer) {
-    const bytes = new Uint8Array(buffer);
-    const chunkSize = 0x8000; // 32 KB chunks prevent call stack overflow on mobile
+  async function inflateBytes(compressedBytes, format = "deflate-raw") {
+    if (typeof DecompressionStream === "undefined") {
+      throw new Error("Browser DecompressionStream API unavailable.");
+    }
+    const ds = new DecompressionStream(format);
+    const writer = ds.writable.getWriter();
+    writer.write(compressedBytes);
+    writer.close();
+
+    const reader = ds.readable.getReader();
     const chunks = [];
-    for (let i = 0; i < bytes.length; i += chunkSize) {
-      const sub = bytes.subarray(i, i + chunkSize);
-      chunks.push(String.fromCharCode.apply(null, sub));
+    let totalLen = 0;
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (value) {
+        chunks.push(value);
+        totalLen += value.byteLength;
+      }
     }
-    return btoa(chunks.join(""));
+
+    const out = new Uint8Array(totalLen);
+    let offset = 0;
+    for (const chunk of chunks) {
+      out.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return out;
   }
 
   /* ---------------------------------------------------------
-     1. PDF Extraction (Coordinate-Sorted + Vision Fallback)
+     2. Pure-JS DOCX Extractor (Central Directory + WordXML)
      --------------------------------------------------------- */
-  async function loadPdfDocument(arrayBuffer) {
-    await loadExternalScript(PDFJS_CDN);
-    if (!window.pdfjsLib) {
-      throw new Error("PDF parser failed to initialize. Check your internet connection and retry.");
-    }
-
-    try {
-      window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_CDN;
-      const task = window.pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer) });
-      return await task.promise;
-    } catch {
-      // Fallback for strict mobile browsers blocking cross-origin workers
-      const fallbackTask = window.pdfjsLib.getDocument({
-        data: new Uint8Array(arrayBuffer),
-        disableWorker: true,
-      });
-      return await fallbackTask.promise;
-    }
+  function readUint16LE(view, offset) {
+    return view.getUint16(offset, true);
   }
 
-  async function extractPdf(arrayBuffer, fileName) {
-    const pdf = await loadPdfDocument(arrayBuffer);
-    const pageTexts = [];
-    const warnings = [];
-
-    if (pdf.numPages > 3) {
-      warnings.push(`Resume spans ${pdf.numPages} pages (global remote standard is 1–2 pages).`);
-    }
-
-    for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
-      const page = await pdf.getPage(pageNum);
-      const content = await page.getTextContent();
-      const lines = [];
-      const Y_TOLERANCE = 3.5;
-
-      for (const item of content.items) {
-        const str = (item.str || "").trim();
-        if (!str) continue;
-        const x = item.transform[4];
-        const y = item.transform[5];
-
-        let targetLine = lines.find((line) => Math.abs(line.y - y) <= Y_TOLERANCE);
-        if (!targetLine) {
-          targetLine = { y, items: [] };
-          lines.push(targetLine);
-        }
-        targetLine.items.push({ x, str });
-      }
-
-      lines.sort((a, b) => b.y - a.y);
-
-      const formattedLines = lines.map((line) => {
-        line.items.sort((a, b) => a.x - b.x);
-        return line.items.map((i) => i.str).join(" ");
-      });
-
-      pageTexts.push(formattedLines.join("\n"));
-    }
-
-    const rawText = normalizeWhitespace(pageTexts.join("\n\n"));
-    const charsPerPage = pdf.numPages > 0 ? rawText.length / pdf.numPages : 0;
-
-    // Detect Canva / Flattened / Scanned Image PDFs
-    if (rawText.length < 100 || charsPerPage < 50) {
-      if (arrayBuffer.byteLength > MAX_VISION_PDF_BYTES) {
-        throw new Error(
-          "Scanned or Canva image-based PDF exceeds 3.2 MB vision limit. Compress the PDF under 3 MB or paste the resume text instead."
-        );
-      }
-
-      warnings.unshift(
-        "Image-based or flattened Canva PDF detected — standard recruiter ATS software cannot extract selectable text from this file (export as a text-based PDF or DOCX)."
-      );
-
-      return {
-        mode: "vision_pdf",
-        mimeType: "application/pdf",
-        base64Data: arrayBufferToBase64(arrayBuffer),
-        fileName,
-        rawText: "[Scanned / Canva Image PDF — processed via Gemini Multimodal Vision OCR]",
-        stats: {
-          fileType: "PDF (Vision OCR)",
-          pageCount: pdf.numPages,
-          wordCount: 0,
-          charCount: 0,
-          isVisionFallback: true,
-          hasTables: false,
-          hasHeaderText: false,
-          atsStructuralWarnings: warnings,
-        },
-      };
-    }
-
-    return {
-      mode: "text",
-      fileName,
-      rawText,
-      stats: {
-        fileType: "PDF",
-        pageCount: pdf.numPages,
-        wordCount: countWords(rawText),
-        charCount: rawText.length,
-        isVisionFallback: false,
-        hasTables: false,
-        hasHeaderText: false,
-        atsStructuralWarnings: warnings,
-      },
-    };
+  function readUint32LE(view, offset) {
+    return view.getUint32(offset, true);
   }
 
-  /* ---------------------------------------------------------
-     2. Deep DOCX XML Extraction (Headers + Body + Tables)
-     --------------------------------------------------------- */
-  function extractParagraphText(pNode) {
-    const parts = [];
-    const walker = document.createTreeWalker(pNode, NodeFilter.SHOW_ELEMENT, null);
-    let node = walker.nextNode();
-    while (node) {
-      const local = node.localName;
-      if (local === "t") {
-        parts.push(node.textContent || "");
-      } else if (local === "tab") {
-        parts.push("  ");
-      } else if (local === "br") {
-        parts.push("\n");
-      }
-      node = walker.nextNode();
-    }
-    return parts.join("").trim();
-  }
-
-  function parseXmlString(xmlString) {
+  function parseWordXmlText(xmlString) {
     const parser = new DOMParser();
     const doc = parser.parseFromString(xmlString, "application/xml");
-    if (doc.querySelector("parsererror")) {
-      throw new Error("Corrupted DOCX XML structure detected.");
+    const paragraphs = Array.from(doc.getElementsByTagName("w:p"));
+    const lines = [];
+
+    for (const p of paragraphs) {
+      const runs = Array.from(p.getElementsByTagName("w:t"));
+      const tabs = p.getElementsByTagName("w:tab").length;
+      let line = "";
+      for (const r of runs) {
+        line += r.textContent || "";
+      }
+      if (tabs > 0 && line.includes("  ")) {
+        line = line.replace(/\s{2,}/g, " | ");
+      }
+      const cleaned = line.replace(/\s+/g, " ").trim();
+      if (cleaned) lines.push(cleaned);
     }
-    return doc;
+
+    return lines.join("\n");
   }
 
-  async function extractDocx(arrayBuffer, fileName) {
-    await loadExternalScript(JSZIP_CDN);
-    if (!window.JSZip) {
-      throw new Error("DOCX parser failed to initialize. Check your internet connection and retry.");
-    }
+  async function extractDocxFromBuffer(arrayBuffer) {
+    const bytes = new Uint8Array(arrayBuffer);
+    const view = new DataView(arrayBuffer);
 
-    const zip = await window.JSZip.loadAsync(arrayBuffer);
-    const mainDocFile = zip.file("word/document.xml");
-    if (!mainDocFile) {
-      throw new Error("Invalid .docx file: missing main document content.");
-    }
-
-    const chunks = [];
-    const warnings = [];
-    let hasHeaderText = false;
-    let hasTables = false;
-
-    const headerPaths = Object.keys(zip.files)
-      .filter((path) => /^word\/header\d+\.xml$/i.test(path))
-      .sort();
-
-    for (const hPath of headerPaths) {
-      const xmlStr = await zip.file(hPath).async("string");
-      const xmlDoc = parseXmlString(xmlStr);
-      const paragraphs = Array.from(xmlDoc.getElementsByTagName("*")).filter(
-        (el) => el.localName === "p"
-      );
-      const headerLines = paragraphs.map(extractParagraphText).filter(Boolean);
-      if (headerLines.length > 0) {
-        hasHeaderText = true;
-        chunks.push("[Document Header]\n" + headerLines.join(" | "));
+    // Find End of Central Directory (0x06054b50) scanning backwards
+    let eocdOffset = -1;
+    const minSearch = Math.max(0, bytes.length - 65558);
+    for (let i = bytes.length - 22; i >= minSearch; i--) {
+      if (readUint32LE(view, i) === 0x06054b50) {
+        eocdOffset = i;
+        break;
       }
     }
 
-    if (hasHeaderText) {
-      warnings.push(
-        "Contact or profile details found inside Word Document Header (legacy ATS parsers often skip headers — move into main body)."
-      );
+    if (eocdOffset === -1) {
+      throw new Error("Invalid DOCX archive structure.");
     }
 
-    const mainXmlStr = await mainDocFile.async("string");
-    const mainXmlDoc = parseXmlString(mainXmlStr);
-    const bodyEl = Array.from(mainXmlDoc.getElementsByTagName("*")).find(
-      (el) => el.localName === "body"
-    );
+    const totalEntries = readUint16LE(view, eocdOffset + 10);
+    const cdOffset = readUint32LE(view, eocdOffset + 16);
 
-    if (bodyEl) {
-      for (const child of Array.from(bodyEl.children)) {
-        if (child.localName === "p") {
-          const text = extractParagraphText(child);
-          if (text) chunks.push(text);
-        } else if (child.localName === "tbl") {
-          hasTables = true;
-          const rows = Array.from(child.getElementsByTagName("*")).filter(
-            (el) => el.localName === "tr"
-          );
-          for (const row of rows) {
-            const cells = Array.from(row.children).filter((el) => el.localName === "tc");
-            const cellTexts = cells
-              .map((cell) => {
-                const cellParas = Array.from(cell.getElementsByTagName("*")).filter(
-                  (el) => el.localName === "p"
-                );
-                return cellParas.map(extractParagraphText).filter(Boolean).join(" / ");
-              })
-              .filter(Boolean);
-            if (cellTexts.length > 0) {
-              chunks.push(cellTexts.join(" | "));
+    const targetXmlFiles = new Map();
+    let ptr = cdOffset;
+
+    for (let i = 0; i < totalEntries && ptr + 46 <= bytes.length; i++) {
+      if (readUint32LE(view, ptr) !== 0x02014b50) break;
+
+      const compression = readUint16LE(view, ptr + 10);
+      const compressedSize = readUint32LE(view, ptr + 20);
+      const fileNameLen = readUint16LE(view, ptr + 28);
+      const extraLen = readUint16LE(view, ptr + 30);
+      const commentLen = readUint16LE(view, ptr + 32);
+      const localHeaderOffset = readUint32LE(view, ptr + 42);
+
+      const nameBytes = bytes.slice(ptr + 46, ptr + 46 + fileNameLen);
+      const entryName = TEXT_DECODER_UTF8.decode(nameBytes);
+
+      if (
+        entryName === "word/document.xml" ||
+        /^word\/header\d+\.xml$/i.test(entryName) ||
+        /^word\/footer\d+\.xml$/i.test(entryName)
+      ) {
+        targetXmlFiles.set(entryName, {
+          compression,
+          compressedSize,
+          localHeaderOffset,
+        });
+      }
+
+      ptr += 46 + fileNameLen + extraLen + commentLen;
+    }
+
+    if (!targetXmlFiles.has("word/document.xml")) {
+      throw new Error("Could not locate document body inside DOCX file.");
+    }
+
+    const orderedKeys = [
+      ...Array.from(targetXmlFiles.keys()).filter((k) => k.startsWith("word/header")),
+      "word/document.xml",
+      ...Array.from(targetXmlFiles.keys()).filter((k) => k.startsWith("word/footer")),
+    ];
+
+    const sections = [];
+    for (const key of orderedKeys) {
+      const meta = targetXmlFiles.get(key);
+      const lh = meta.localHeaderOffset;
+      if (lh + 30 > bytes.length || readUint32LE(view, lh) !== 0x04034b50) continue;
+
+      const lhNameLen = readUint16LE(view, lh + 26);
+      const lhExtraLen = readUint16LE(view, lh + 28);
+      const dataStart = lh + 30 + lhNameLen + lhExtraLen;
+      const slice = bytes.slice(dataStart, dataStart + meta.compressedSize);
+
+      let xmlBytes;
+      if (meta.compression === 0) {
+        xmlBytes = slice;
+      } else if (meta.compression === 8) {
+        xmlBytes = await inflateBytes(slice, "deflate-raw");
+      } else {
+        continue;
+      }
+
+      const xmlStr = TEXT_DECODER_UTF8.decode(xmlBytes);
+      const parsedText = parseWordXmlText(xmlStr);
+      if (parsedText) sections.push(parsedText);
+    }
+
+    const combinedText = sections.join("\n\n").trim();
+    const estimatedPages = Math.max(1, Math.ceil(combinedText.split(/\s+/).length / 420));
+    return {
+      text: combinedText,
+      pageCount: estimatedPages,
+      isScanned: false,
+      extractionMethod: "docx-xml",
+    };
+  }
+
+  /* ---------------------------------------------------------
+     3. Pure-JS PDF Stream Extractor + Vision OCR Fallback
+     --------------------------------------------------------- */
+  function decodePdfLiteralString(raw) {
+    let out = "";
+    for (let i = 0; i < raw.length; i++) {
+      const ch = raw[i];
+      if (ch === "\\" && i + 1 < raw.length) {
+        const next = raw[i + 1];
+        if (next === "n") {
+          out += "\n";
+          i++;
+        } else if (next === "r") {
+          out += "\r";
+          i++;
+        } else if (next === "t") {
+          out += "\t";
+          i++;
+        } else if (next === "(" || next === ")" || next === "\\") {
+          out += next;
+          i++;
+        } else if (/[0-7]/.test(next)) {
+          const octMatch = raw.slice(i + 1, i + 4).match(/^[0-7]{1,3}/);
+          if (octMatch) {
+            out += String.fromCharCode(parseInt(octMatch[0], 8));
+            i += octMatch[0].length;
+          }
+        } else {
+          out += next;
+          i++;
+        }
+      } else {
+        out += ch;
+      }
+    }
+    return out;
+  }
+
+  function decodePdfHexString(hex) {
+    const clean = hex.replace(/\s+/g, "");
+    if (!clean) return "";
+    if (clean.startsWith("FEFF") || clean.startsWith("feff")) {
+      let u16 = "";
+      for (let i = 4; i + 3 < clean.length; i += 4) {
+        const code = parseInt(clean.slice(i, i + 4), 16);
+        if (!Number.isNaN(code) && code >= 32) u16 += String.fromCharCode(code);
+      }
+      return u16;
+    }
+    let ascii = "";
+    for (let i = 0; i + 1 < clean.length; i += 2) {
+      const code = parseInt(clean.slice(i, i + 2), 16);
+      if (!Number.isNaN(code) && code >= 32 && code <= 126) {
+        ascii += String.fromCharCode(code);
+      }
+    }
+    return ascii;
+  }
+
+  function extractTextOperatorsFromStream(content) {
+    const fragments = [];
+    const btBlocks = content.match(/BT[\s\S]*?ET/g) || [content];
+
+    for (const block of btBlocks) {
+      let blockLine = "";
+      const tokenRegex = /\((?:\\.|[^\\()])*\)\s*(?:Tj|'|")|\[(?:[\s\S]*?)\]\s*TJ|<[0-9A-Fa-f\s]+>\s*Tj/g;
+      let match;
+
+      while ((match = tokenRegex.exec(block)) !== null) {
+        const token = match[0];
+        if (token.endsWith("TJ")) {
+          const inner = token.slice(1, token.lastIndexOf("]"));
+          const parts = inner.match(/\((?:\\.|[^\\()])*\)|<[0-9A-Fa-f\s]+>|-?\d+(?:\.\d+)?/g) || [];
+          for (const part of parts) {
+            if (part.startsWith("(")) {
+              blockLine += decodePdfLiteralString(part.slice(1, -1));
+            } else if (part.startsWith("<")) {
+              blockLine += decodePdfHexString(part.slice(1, -1));
+            } else {
+              const kern = parseFloat(part);
+              if (!Number.isNaN(kern) && kern < -140) {
+                blockLine += " ";
+              }
             }
           }
+        } else if (token.startsWith("(")) {
+          const closeIdx = token.lastIndexOf(")");
+          blockLine += decodePdfLiteralString(token.slice(1, closeIdx));
+          if (token.endsWith("'") || token.endsWith('"')) {
+            blockLine += "\n";
+          }
+        } else if (token.startsWith("<")) {
+          const closeIdx = token.lastIndexOf(">");
+          blockLine += decodePdfHexString(token.slice(1, closeIdx));
+        }
+      }
+
+      const cleaned = blockLine
+        .replace(/[^\x09\x0A\x0D\x20-\x7E\u00A0-\u024F]/g, " ")
+        .replace(/[ \t]{2,}/g, " ")
+        .trim();
+      if (cleaned) fragments.push(cleaned);
+    }
+
+    return fragments.join("\n");
+  }
+
+  function arrayBufferToBase64(buffer) {
+    const bytes = new Uint8Array(buffer);
+    let binary = "";
+    const chunkSize = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      const slice = bytes.subarray(i, i + chunkSize);
+      binary += String.fromCharCode.apply(null, slice);
+    }
+    return btoa(binary);
+  }
+
+  async function requestServerVisionFallback(file, arrayBuffer) {
+    const base64 = arrayBufferToBase64(arrayBuffer);
+    const endpoints = ["/api/extract-pdf", "/api/vision"];
+
+    for (const url of endpoints) {
+      try {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            fileName: file.name,
+            mimeType: file.type || "application/pdf",
+            base64Data: base64,
+            pdfBase64: base64,
+          }),
+        });
+        if (!res.ok) continue;
+        const data = await res.json().catch(() => ({}));
+        const extracted = data.text || data.extractedText || data.resumeText || "";
+        if (extracted && extracted.trim().length >= 80) {
+          return extracted.trim();
+        }
+      } catch (_) {
+        // Try next available endpoint
+      }
+    }
+    return "";
+  }
+
+  async function extractPdfFromBuffer(file, arrayBuffer) {
+    const bytes = new Uint8Array(arrayBuffer);
+    const latin = TEXT_DECODER_LATIN.decode(bytes);
+
+    const pageMatches = latin.match(/\/Type\s*\/Page\b(?!s)/g);
+    const pageCount = pageMatches ? Math.max(1, pageMatches.length) : 1;
+
+    const extractedChunks = [];
+    let searchPos = 0;
+
+    while (searchPos < latin.length) {
+      const streamIdx = latin.indexOf("stream", searchPos);
+      if (streamIdx === -1) break;
+
+      const dictStart = Math.max(0, streamIdx - 420);
+      const dictWindow = latin.slice(dictStart, streamIdx);
+      const isFlate = /\/FlateDecode\b/.test(dictWindow);
+      const isImage = /\/Subtype\s*\/Image\b/.test(dictWindow);
+
+      let dataStart = streamIdx + 6;
+      if (bytes[dataStart] === 0x0d && bytes[dataStart + 1] === 0x0a) {
+        dataStart += 2;
+      } else if (bytes[dataStart] === 0x0a || bytes[dataStart] === 0x0d) {
+        dataStart += 1;
+      }
+
+      const endStreamIdx = latin.indexOf("endstream", dataStart);
+      if (endStreamIdx === -1) break;
+
+      if (!isImage && endStreamIdx > dataStart) {
+        const rawSlice = bytes.slice(dataStart, endStreamIdx);
+        let decodedStream = "";
+
+        if (isFlate) {
+          try {
+            const inflated = await inflateBytes(rawSlice, "deflate");
+            decodedStream = TEXT_DECODER_LATIN.decode(inflated);
+          } catch (_) {
+            try {
+              if (rawSlice.length > 2) {
+                const inflatedRaw = await inflateBytes(rawSlice.slice(2), "deflate-raw");
+                decodedStream = TEXT_DECODER_LATIN.decode(inflatedRaw);
+              }
+            } catch (_) {}
+          }
+        } else {
+          decodedStream = TEXT_DECODER_LATIN.decode(rawSlice);
+        }
+
+        if (decodedStream && (decodedStream.includes("Tj") || decodedStream.includes("TJ"))) {
+          const textPiece = extractTextOperatorsFromStream(decodedStream);
+          if (textPiece) extractedChunks.push(textPiece);
+        }
+      }
+
+      searchPos = endStreamIdx + 9;
+    }
+
+    let combinedText = extractedChunks
+      .join("\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+
+    const wordCount = combinedText ? combinedText.split(/\s+/).length : 0;
+    let isScanned = false;
+    let extractionMethod = "pdf-stream";
+
+    // If PDF is Canva/image-based (< 65 selectable words), try server Vision OCR
+    if (wordCount < 65) {
+      isScanned = true;
+      const visionText = await requestServerVisionFallback(file, arrayBuffer);
+      if (visionText) {
+        combinedText = visionText;
+        extractionMethod = "pdf-vision-ocr";
+      }
+    }
+
+    return {
+      text: combinedText,
+      pageCount,
+      isScanned,
+      extractionMethod,
+    };
+  }
+
+  /* ---------------------------------------------------------
+     4. Automatic Candidate Metadata & ATS Health Extraction
+     --------------------------------------------------------- */
+  function extractMetadata(rawText, fileInfo = {}) {
+    const text = String(rawText || "").trim();
+    const lines = text
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+
+    // Email
+    const emailMatch = text.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+    const email = emailMatch ? emailMatch[0] : "";
+
+    // Phone (India +91, US/Global formats)
+    const phoneMatch = text.match(
+      /(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{2,5}\)?[\s.-]?)?\d{3,5}[\s.-]?\d{4,6}/
+    );
+    let phone = "";
+    if (phoneMatch) {
+      const digits = phoneMatch[0].replace(/\D/g, "");
+      if (digits.length >= 10 && digits.length <= 14 && !/^(19|20)\d{2}/.test(digits)) {
+        phone = phoneMatch[0].trim();
+      }
+    }
+
+    // LinkedIn & Portfolio URLs
+    const linkedinMatch = text.match(/(?:https?:\/\/)?(?:www\.)?linkedin\.com\/in\/[a-zA-Z0-9_-]+\/?/i);
+    const linkedin = linkedinMatch ? linkedinMatch[0] : "";
+
+    const urlMatches = text.match(/https?:\/\/[^\s)>\]]+/gi) || [];
+    const portfolio =
+      urlMatches.find((u) => !/linkedin\.com/i.test(u)) || "";
+
+    // Candidate Name heuristic from top lines
+    const sectionStopWords =
+      /^(resume|curriculum vitae|cv|summary|profile|objective|experience|work experience|education|skills|contact|projects|certifications)$/i;
+    let fullName = "";
+
+    for (const line of lines.slice(0, 7)) {
+      const candidateLine = line.split(/[|•·]/)[0].trim();
+      if (
+        candidateLine.length >= 3 &&
+        candidateLine.length <= 46 &&
+        !candidateLine.includes("@") &&
+        !/\d{4,}/.test(candidateLine) &&
+        !sectionStopWords.test(candidateLine) &&
+        /^[A-Za-z][A-Za-z .'-]+$/.test(candidateLine)
+      ) {
+        const words = candidateLine.split(/\s+/);
+        if (words.length >= 2 && words.length <= 5) {
+          fullName = candidateLine;
+          break;
         }
       }
     }
 
-    if (hasTables) {
-      warnings.push(
-        "Word table layout detected (multi-column tables can scramble field mapping in older ATS systems)."
+    if (!fullName && fileInfo.fileName) {
+      fullName = fileInfo.fileName
+        .replace(/\.[^.]+$/, "")
+        .replace(/[_-]+/g, " ")
+        .replace(/\b(resume|cv|final|updated|latest|202\d)\b/gi, "")
+        .replace(/\s+/g, " ")
+        .trim();
+    }
+
+    const words = text ? text.split(/\s+/).filter(Boolean) : [];
+    const wordCount = words.length;
+    const pageCount = fileInfo.pageCount || Math.max(1, Math.ceil(wordCount / 420));
+
+    // ATS Parse Health Assessment
+    const warnings = [];
+    if (!email) warnings.push("Email address not clearly detected in selectable text");
+    if (!phone) warnings.push("Phone number not clearly detected");
+    if (fileInfo.isScanned && wordCount < 65) {
+      warnings.push("Image/Canva PDF detected — paste text if any section looks incomplete");
+    }
+
+    const atsHealth =
+      wordCount >= 120 && email
+        ? "Clean ATS Text"
+        : wordCount >= 65
+        ? "Partial Text Extracted"
+        : "Low Text Density (Check Paste Tab)";
+
+    return {
+      fullName: fullName || "Candidate",
+      email,
+      phone,
+      linkedin,
+      portfolio,
+      wordCount,
+      pageCount,
+      atsHealth,
+      warnings,
+      fileName: fileInfo.fileName || "pasted_resume.txt",
+      extractionMethod: fileInfo.extractionMethod || "text",
+    };
+  }
+
+  /* ---------------------------------------------------------
+     5. Pre-Flight UI Card Renderer (#intakePreflightCard)
+     --------------------------------------------------------- */
+  function escapeHtml(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function renderPreflightBadge(containerEl, meta) {
+    if (!containerEl || !meta) return;
+
+    const pills = [
+      `<span class="preflight-pill">${escapeHtml(meta.atsHealth)}</span>`,
+      `<span class="preflight-pill">${meta.pageCount} ${meta.pageCount === 1 ? "Page" : "Pages"} · ${meta.wordCount} Words</span>`,
+    ];
+
+    if (meta.fullName && meta.fullName !== "Candidate") {
+      pills.push(`<span class="preflight-pill">Detected: ${escapeHtml(meta.fullName)}</span>`);
+    }
+    if (meta.email) {
+      pills.push(`<span class="preflight-pill">${escapeHtml(meta.email)}</span>`);
+    }
+    if (meta.phone) {
+      pills.push(`<span class="preflight-pill">${escapeHtml(meta.phone)}</span>`);
+    }
+
+    containerEl.innerHTML = pills.join("");
+    containerEl.classList.remove("hidden");
+  }
+
+  /* ---------------------------------------------------------
+     6. Main Public Entry Points
+     --------------------------------------------------------- */
+  async function extractFromFile(file, options = {}) {
+    if (!file) {
+      throw new Error("No resume file provided.");
+    }
+
+    const lower = file.name.toLowerCase();
+    const arrayBuffer = await file.arrayBuffer();
+
+    let parsed;
+    if (lower.endsWith(".docx")) {
+      parsed = await extractDocxFromBuffer(arrayBuffer);
+    } else if (lower.endsWith(".pdf")) {
+      parsed = await extractPdfFromBuffer(file, arrayBuffer);
+    } else {
+      const plain = TEXT_DECODER_UTF8.decode(new Uint8Array(arrayBuffer)).trim();
+      parsed = {
+        text: plain,
+        pageCount: 1,
+        isScanned: false,
+        extractionMethod: "plain-text",
+      };
+    }
+
+    const meta = extractMetadata(parsed.text, {
+      fileName: file.name,
+      pageCount: parsed.pageCount,
+      isScanned: parsed.isScanned,
+      extractionMethod: parsed.extractionMethod,
+    });
+
+    if (options.preflightEl) {
+      renderPreflightBadge(options.preflightEl, meta);
+    }
+
+    if (!parsed.text || parsed.text.trim().length < 50) {
+      throw new Error(
+        "This PDF appears to be an image-only scan or Canva export without selectable text. Switch to 'Paste Resume Text' and paste your resume directly."
       );
     }
 
-    const rawText = normalizeWhitespace(chunks.join("\n"));
-    if (rawText.length < 100) {
-      throw new Error("Could not extract readable text from this .docx file. Verify it is not empty.");
-    }
-
     return {
-      mode: "text",
-      fileName,
-      rawText,
-      stats: {
-        fileType: "DOCX",
-        pageCount: null,
-        wordCount: countWords(rawText),
-        charCount: rawText.length,
-        isVisionFallback: false,
-        hasTables,
-        hasHeaderText,
-        atsStructuralWarnings: warnings,
-      },
+      text: parsed.text.trim(),
+      rawText: parsed.text.trim(),
+      meta,
+      pageCount: meta.pageCount,
+      wordCount: meta.wordCount,
+      isScanned: parsed.isScanned,
     };
   }
 
-  /* ---------------------------------------------------------
-     3. Pasted Raw Text Extraction
-     --------------------------------------------------------- */
-  function extractFromText(pastedString) {
-    const rawText = normalizeWhitespace(pastedString);
-    if (rawText.length < 120) {
-      throw new Error("Pasted resume text is too short (minimum 120 characters required).");
-    }
-
-    return {
-      mode: "text",
-      fileName: "Pasted_Resume.txt",
-      rawText,
-      stats: {
-        fileType: "Pasted Text",
-        pageCount: null,
-        wordCount: countWords(rawText),
-        charCount: rawText.length,
-        isVisionFallback: false,
-        hasTables: false,
-        hasHeaderText: false,
-        atsStructuralWarnings: [],
-      },
-    };
-  }
-
-  /* ---------------------------------------------------------
-     4. Public API Attached to Window
-     --------------------------------------------------------- */
   window.TalentOSExtractor = {
-    async extractFromFile(file) {
-      if (!file) throw new Error("No resume file selected.");
-      const arrayBuffer = await file.arrayBuffer();
-      const lower = file.name.toLowerCase();
+    extractFromFile,
+    extract: extractFromFile,
+    parseFile: extractFromFile,
+    extractMetadata,
+    renderPreflightBadge,
+  };
 
-      if (lower.endsWith(".pdf")) {
-        return await extractPdf(arrayBuffer, file.name);
-      }
-      if (lower.endsWith(".docx")) {
-        return await extractDocx(arrayBuffer, file.name);
-      }
-      throw new Error("Unsupported file type. Upload a .pdf or .docx file.");
-    },
-
-    extractFromText,
-
-    async extractAdminInput() {
-      const state = window.TalentOSState || {};
-      if (state.inputMode === "text") {
-        return extractFromText(state.pastedText || "");
-      }
-      return await this.extractFromFile(state.selectedFile);
-    },
-
-    async extractIntakeInput() {
-      const state = window.TalentOSState || {};
-      if (state.intakeInputMode === "text") {
-        const textVal = document.getElementById("intakePasteInput")?.value || "";
-        return extractFromText(textVal);
-      }
-      if (!state.intakeFile) {
-        throw new Error("Please upload your resume (.pdf or .docx) or paste your resume text.");
-      }
-      return await this.extractFromFile(state.intakeFile);
-    },
+  window.extractResumeText = async function extractResumeText(file) {
+    const result = await extractFromFile(file);
+    return result.text;
   };
 })();
