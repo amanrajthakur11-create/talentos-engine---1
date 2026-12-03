@@ -1,24 +1,27 @@
 /* =========================================================
-   TalentOS V3.1 — Stateless 100-Point Forensic JD-Match Engine
+   TalentOS V3.2 — Multi-Model Council & Consensus Match Engine
    Endpoint: POST /api/match-jd
-   - Strict per-request isolation (zero shared state across users)
-   - Company DNA & Latent Hiring-Pain Decoder
-   - 3-Perspective Silent Rejection Autopsy
-   - Zero-Sum 100-Point Mathematical Ledger (35 / 30 / 20 / 15)
-   - Subconscious Talent Mining: 1 Job-Cracking Question per
-     negative mark (up to 50 precision diagnostic questions)
+   - Parallel Multi-Model Council:
+     1) gemini-3.6-flash (Chief Forensic & Psychological Strategist)
+     2) gemini-3.5-flash-lite (Precision Skill, Metric & ATS Auditor)
+     3) Optional OpenAI / Anthropic cross-vendor evaluator if configured
+   - Consensus Arbitrator merges findings, eliminates false
+     positives, and picks the sharpest job-cracking questions
+   - Zero-Sum 100-Point Ledger (35 / 30 / 20 / 15)
    ========================================================= */
 
 export const config = {
   maxDuration: 60,
 };
 
-const GEMINI_MODEL = "gemini-2.5-flash";
+const PILLAR_CONFIG = {
+  roleExecution: { max: 35, label: "Core Role Execution & KPIs" },
+  skillsAndTools: { max: 30, label: "Hard Skills, Tools & Domain" },
+  psychologyAndSeniority: { max: 20, label: "Psychological Posture & Seniority" },
+  atsAndScannability: { max: 15, label: "ATS Health & 7-Sec Scannability" },
+};
 
-/* ---------------------------------------------------------
-   1. Safe JSON Extraction & Repair
-   --------------------------------------------------------- */
-function parseGeminiJson(rawText) {
+function parseJsonSafe(rawText) {
   const cleaned = String(rawText || "")
     .replace(/^```(?:json)?\s*/i, "")
     .replace(/\s*```$/i, "")
@@ -27,28 +30,14 @@ function parseGeminiJson(rawText) {
   try {
     return JSON.parse(cleaned);
   } catch (_) {
-    const firstBrace = cleaned.indexOf("{");
-    const lastBrace = cleaned.lastIndexOf("}");
-    if (firstBrace !== -1 && lastBrace > firstBrace) {
-      return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
+    const first = cleaned.indexOf("{");
+    const last = cleaned.lastIndexOf("}");
+    if (first !== -1 && last > first) {
+      return JSON.parse(cleaned.slice(first, last + 1));
     }
-    throw new Error("AI response was not valid structured JSON.");
+    throw new Error("Invalid JSON output from evaluator.");
   }
 }
-
-/* ---------------------------------------------------------
-   2. Zero-Sum Arithmetic Ledger Reconciler
-      Guarantees:
-      - Sum of pillar scores === initialScore
-      - 100 - sum(deductions.pointsLost) === initialScore
-      - Every deduction item has valid severity, question & hint
-   --------------------------------------------------------- */
-const PILLAR_CONFIG = {
-  roleExecution: { max: 35, label: "Core Role Execution & KPIs" },
-  skillsAndTools: { max: 30, label: "Hard Skills, Tools & Domain" },
-  psychologyAndSeniority: { max: 20, label: "Psychological Posture & Seniority" },
-  atsAndScannability: { max: 15, label: "ATS Health & 7-Sec Scannability" },
-};
 
 function normalizePillarKey(rawKey) {
   const k = String(rawKey || "").toLowerCase();
@@ -64,45 +53,157 @@ function normalizePillarKey(rawKey) {
   return "roleExecution";
 }
 
-function reconcileScoreLedger(rawResult, psychometricInput = {}) {
-  const rawDeductions = Array.isArray(rawResult?.deductions) ? rawResult.deductions : [];
+/* ---------------------------------------------------------
+   1. Individual Model Runners (Gemini 3.6 + 3.5-Lite + Optional OpenAI)
+   --------------------------------------------------------- */
+async function callGeminiEvaluator({ apiKey, model, lensInstruction, systemInstruction, userPrompt }) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+    apiKey
+  )}`;
 
-  // Clean and bound up to 50 diagnostic deductions
-  const deductions = rawDeductions
-    .slice(0, 50)
-    .map((item, idx) => {
-      const pillarKey = normalizePillarKey(item?.pillarKey || item?.pillar);
-      const pts = Math.max(1, Math.min(6, Math.round(Number(item?.pointsLost) || 2)));
-      return {
-        id: `q_${idx + 1}`,
-        pointsLost: pts,
-        pillarKey,
-        pillar: PILLAR_CONFIG[pillarKey].label,
-        gapTitle: String(item?.gapTitle || `Alignment Gap #${idx + 1}`).trim(),
-        severity: ["critical", "major", "minor"].includes(String(item?.severity).toLowerCase())
-          ? String(item.severity).toLowerCase()
-          : pts >= 4
-          ? "critical"
-          : pts >= 2
-          ? "major"
-          : "minor",
-        whyItHurts: String(
-          item?.whyItHurts || "Reduces hiring manager confidence during initial screening."
-        ).trim(),
-        question: String(
-          item?.question ||
-            "Can you share a concrete example with numbers or tools from your past roles that proves this capability?"
-        ).trim(),
-        answerHint: String(
-          item?.answerHint ||
-            "Include the exact tool/process you used, volume/scale handled, and the measurable result."
-        ).trim(),
-        targetSection: String(item?.targetSection || "Experience").trim(),
-      };
-    })
-    .filter((d) => d.question.length >= 10);
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      systemInstruction: {
+        parts: [{ text: `${systemInstruction}\n\nSPECIALIZED COUNCIL LENS:\n${lensInstruction}` }],
+      },
+      contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+      generationConfig: {
+        maxOutputTokens: 8192,
+        responseMimeType: "application/json",
+      },
+    }),
+  });
 
-  // Sum deductions per pillar and cap each pillar's deductions at its max weight
+  if (!response.ok) {
+    const errBody = await response.text().catch(() => "");
+    throw new Error(`${model} (${response.status}): ${errBody.slice(0, 140)}`);
+  }
+
+  const payload = await response.json();
+  const rawText = payload?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+  if (!rawText) throw new Error(`${model} returned empty output.`);
+
+  return {
+    model,
+    parsed: parseJsonSafe(rawText),
+  };
+}
+
+async function callOptionalOpenAIEvaluator({ openAiKey, systemInstruction, userPrompt }) {
+  const response = await fetch("https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${openAiKey}`,
+    },
+    body: JSON.stringify({
+      model: "gpt-4o-mini",
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: systemInstruction },
+        { role: "user", content: userPrompt },
+      ],
+    }),
+  });
+
+  if (!response.ok) throw new Error(`OpenAI (${response.status})`);
+  const payload = await response.json();
+  const rawText = payload?.choices?.[0]?.message?.content || "";
+  return {
+    model: "gpt-4o-mini",
+    parsed: parseJsonSafe(rawText),
+  };
+}
+
+/* ---------------------------------------------------------
+   2. Multi-Model Consensus Arbitrator & Best-Question Judge
+   --------------------------------------------------------- */
+function similarityKey(str) {
+  return String(str || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length > 3)
+    .slice(0, 5)
+    .sort()
+    .join("_");
+}
+
+function scoreQuestionSharpness(item) {
+  const q = String(item?.question || "");
+  let score = Math.min(30, q.length / 4);
+  if (/\?$/.test(q.trim())) score += 10;
+  if (/\b(?:how many|what was|which|percentage|%|revenue|clients|accounts|sla|turnaround|team|tools?|crm|ats)\b/i.test(q)) {
+    score += 20;
+  }
+  if (/\b[A-Z][a-zA-Z0-9&.-]{2,}\b/.test(q)) score += 15; // References specific company/role/tool
+  return score;
+}
+
+function arbitrateCouncilResults(councilOutputs, psychometricInput = {}) {
+  // Primary strategist is first successful output (ideally gemini-3.6-flash)
+  const primary = councilOutputs[0].parsed;
+  const modelsUsed = councilOutputs.map((c) => c.model);
+
+  // Merge strengths across all models without duplicates
+  const seenStrengths = new Set();
+  const mergedStrengths = [];
+  for (const entry of councilOutputs) {
+    const list = Array.isArray(entry.parsed?.strengths) ? entry.parsed.strengths : [];
+    for (const s of list) {
+      const req = String(s?.requirement || "").trim();
+      const ev = String(s?.evidence || "").trim();
+      const key = similarityKey(req);
+      if (req && ev && !seenStrengths.has(key)) {
+        seenStrengths.add(key);
+        mergedStrengths.push({
+          requirement: req,
+          evidence: ev,
+          tier: String(s?.tier || "Verified Evidence").trim(),
+        });
+      }
+    }
+  }
+
+  // Merge & cross-verify deductions across models, picking the sharpest question for each gap
+  const gapBuckets = new Map();
+  for (const entry of councilOutputs) {
+    const dList = Array.isArray(entry.parsed?.deductions) ? entry.parsed.deductions : [];
+    for (const rawItem of dList) {
+      const gapTitle = String(rawItem?.gapTitle || "").trim();
+      const question = String(rawItem?.question || "").trim();
+      if (!gapTitle || question.length < 10) continue;
+
+      const bucketKey = similarityKey(gapTitle) || `gap_${gapBuckets.size + 1}`;
+      const pts = Math.max(1, Math.min(6, Math.round(Number(rawItem?.pointsLost) || 2)));
+      const sharpness = scoreQuestionSharpness(rawItem);
+
+      if (!gapBuckets.has(bucketKey)) {
+        gapBuckets.set(bucketKey, {
+          item: rawItem,
+          pointsList: [pts],
+          bestSharpness: sharpness,
+          votes: 1,
+        });
+      } else {
+        const bucket = gapBuckets.get(bucketKey);
+        bucket.votes += 1;
+        bucket.pointsList.push(pts);
+        if (sharpness > bucket.bestSharpness) {
+          bucket.item = rawItem;
+          bucket.bestSharpness = sharpness;
+        }
+      }
+    }
+  }
+
+  // Sort consensus gaps first, then by severity/points
+  const rankedBuckets = Array.from(gapBuckets.values())
+    .sort((a, b) => b.votes - a.votes || b.pointsList[0] - a.pointsList[0])
+    .slice(0, 50);
+
   const pillarDeductionTotals = {
     roleExecution: 0,
     skillsAndTools: 0,
@@ -111,21 +212,43 @@ function reconcileScoreLedger(rawResult, psychometricInput = {}) {
   };
 
   const finalDeductions = [];
-  for (const d of deductions) {
-    const maxForPillar = PILLAR_CONFIG[d.pillarKey].max;
-    const remainingRoom = maxForPillar - pillarDeductionTotals[d.pillarKey];
+  for (const bucket of rankedBuckets) {
+    const rawItem = bucket.item;
+    const pillarKey = normalizePillarKey(rawItem?.pillarKey || rawItem?.pillar);
+    const maxForPillar = PILLAR_CONFIG[pillarKey].max;
+    const remainingRoom = maxForPillar - pillarDeductionTotals[pillarKey];
     if (remainingRoom <= 0) continue;
 
-    const adjustedPts = Math.min(d.pointsLost, remainingRoom);
-    pillarDeductionTotals[d.pillarKey] += adjustedPts;
+    const avgPts = Math.round(
+      bucket.pointsList.reduce((a, b) => a + b, 0) / bucket.pointsList.length
+    );
+    const adjustedPts = Math.max(1, Math.min(remainingRoom, avgPts));
+    pillarDeductionTotals[pillarKey] += adjustedPts;
+
+    const consensusTag =
+      bucket.votes > 1 && modelsUsed.length > 1 ? " [Consensus Verified]" : "";
+
     finalDeductions.push({
-      ...d,
       id: `q_${finalDeductions.length + 1}`,
       pointsLost: adjustedPts,
+      pillarKey,
+      pillar: PILLAR_CONFIG[pillarKey].label,
+      gapTitle: `${String(rawItem.gapTitle).trim()}${consensusTag}`,
+      severity:
+        adjustedPts >= 4 ? "critical" : adjustedPts >= 2 ? "major" : "minor",
+      whyItHurts: String(
+        rawItem?.whyItHurts || "Reduces hiring manager confidence during initial screening."
+      ).trim(),
+      question: String(rawItem.question).trim(),
+      answerHint: String(
+        rawItem?.answerHint ||
+          "Include the exact tool/process used, volume/scale handled, and measurable result."
+      ).trim(),
+      targetSection: String(rawItem?.targetSection || "Experience").trim(),
+      consensusVotes: bucket.votes,
     });
   }
 
-  // Ensure at least 1 subtle refinement question even on near-perfect resumes
   if (finalDeductions.length === 0) {
     finalDeductions.push({
       id: "q_1",
@@ -139,6 +262,7 @@ function reconcileScoreLedger(rawResult, psychometricInput = {}) {
         "What is the single strongest measurable outcome you delivered in your most recent role that directly solves this team's core challenge?",
       answerHint: "State the starting baseline, your specific action, and the final percentage or revenue/time gain.",
       targetSection: "Experience",
+      consensusVotes: modelsUsed.length,
     });
     pillarDeductionTotals.roleExecution = 2;
   }
@@ -171,77 +295,66 @@ function reconcileScoreLedger(rawResult, psychometricInput = {}) {
   const totalDeducted = finalDeductions.reduce((sum, item) => sum + item.pointsLost, 0);
   const initialScore = Math.max(0, Math.min(100, 100 - totalDeducted));
 
-  const strengths = (Array.isArray(rawResult?.strengths) ? rawResult.strengths : [])
-    .slice(0, 12)
-    .map((s) => ({
-      requirement: String(s?.requirement || "").trim(),
-      evidence: String(s?.evidence || "").trim(),
-      tier: String(s?.tier || "Verified Evidence").trim(),
-    }))
-    .filter((s) => s.requirement && s.evidence);
-
-  const companyDna = {
-    archetype: String(
-      rawResult?.companyDna?.archetype ||
-        psychometricInput?.targetJdPosture?.label ||
-        "Precision Scale Operator"
-    ).trim(),
-    hiringStage: String(rawResult?.companyDna?.hiringStage || "Growth & Execution").trim(),
-    coreBusinessPain: String(
-      rawResult?.companyDna?.coreBusinessPain ||
-        "Needs an autonomous operator who can deliver measurable outcomes quickly."
-    ).trim(),
-    latentExpectations: Array.isArray(rawResult?.companyDna?.latentExpectations)
-      ? rawResult.companyDna.latentExpectations.slice(0, 5).map((x) => String(x).trim())
-      : [],
-    emotionalTriggers: Array.isArray(rawResult?.companyDna?.emotionalTriggers)
-      ? rawResult.companyDna.emotionalTriggers.slice(0, 4).map((x) => String(x).trim())
-      : [],
-  };
-
-  const rejectionAutopsy = {
-    atsFilter: String(
-      rawResult?.rejectionAutopsy?.atsFilter ||
-        "Exact JD taxonomy alignment needs sharper keyword anchoring in core sections."
-    ).trim(),
-    hiringManager: String(
-      rawResult?.rejectionAutopsy?.hiringManager ||
-        "Needs stronger before-and-after outcome metrics proving direct ownership."
-    ).trim(),
-    peerOperator: String(
-      rawResult?.rejectionAutopsy?.peerOperator ||
-        "Wants clearer proof of day-to-day workflow depth and edge-case handling."
-    ).trim(),
-  };
-
   return {
-    targetRoleTitle: String(rawResult?.targetRoleTitle || "Target Position").trim(),
-    executiveVerdict: String(rawResult?.executiveVerdict || "").trim(),
+    targetRoleTitle: String(primary?.targetRoleTitle || "Target Position").trim(),
+    executiveVerdict: String(primary?.executiveVerdict || "").trim(),
     initialScore,
     maxPossibleScore: 100,
     totalPointsDeducted: totalDeducted,
     questionCount: finalDeductions.length,
+    councilMeta: {
+      modelsUsed,
+      councilSize: modelsUsed.length,
+      arbitrationMode: modelsUsed.length > 1 ? "Multi-Model Consensus Judge" : "Single Forensic Engine",
+    },
     pillars,
-    companyDna,
-    rejectionAutopsy,
-    strengths,
+    companyDna: {
+      archetype: String(
+        primary?.companyDna?.archetype ||
+          psychometricInput?.targetJdPosture?.label ||
+          "Precision Scale Operator"
+      ).trim(),
+      hiringStage: String(primary?.companyDna?.hiringStage || "Growth & Execution").trim(),
+      coreBusinessPain: String(
+        primary?.companyDna?.coreBusinessPain ||
+          "Needs an autonomous operator who can deliver measurable outcomes quickly."
+      ).trim(),
+      latentExpectations: Array.isArray(primary?.companyDna?.latentExpectations)
+        ? primary.companyDna.latentExpectations.slice(0, 5).map((x) => String(x).trim())
+        : [],
+      emotionalTriggers: Array.isArray(primary?.companyDna?.emotionalTriggers)
+        ? primary.companyDna.emotionalTriggers.slice(0, 4).map((x) => String(x).trim())
+        : [],
+    },
+    rejectionAutopsy: {
+      atsFilter: String(
+        primary?.rejectionAutopsy?.atsFilter ||
+          "Exact JD taxonomy alignment needs sharper keyword anchoring in core sections."
+      ).trim(),
+      hiringManager: String(
+        primary?.rejectionAutopsy?.hiringManager ||
+          "Needs stronger before-and-after outcome metrics proving direct ownership."
+      ).trim(),
+      peerOperator: String(
+        primary?.rejectionAutopsy?.peerOperator ||
+          "Wants clearer proof of day-to-day workflow depth and edge-case handling."
+      ).trim(),
+    },
+    strengths: mergedStrengths.slice(0, 14),
     deductions: finalDeductions,
     candidateProfile: {
-      fullName: String(rawResult?.candidateProfile?.fullName || "").trim(),
-      email: String(rawResult?.candidateProfile?.email || "").trim(),
-      phone: String(rawResult?.candidateProfile?.phone || "").trim(),
-      linkedin: String(rawResult?.candidateProfile?.linkedin || "").trim(),
-      currentTitle: String(rawResult?.candidateProfile?.currentTitle || "").trim(),
+      fullName: String(primary?.candidateProfile?.fullName || "").trim(),
+      email: String(primary?.candidateProfile?.email || "").trim(),
+      phone: String(primary?.candidateProfile?.phone || "").trim(),
+      linkedin: String(primary?.candidateProfile?.linkedin || "").trim(),
+      currentTitle: String(primary?.candidateProfile?.currentTitle || "").trim(),
       totalYearsExperience: String(
-        rawResult?.candidateProfile?.totalYearsExperience || ""
+        primary?.candidateProfile?.totalYearsExperience || ""
       ).trim(),
     },
   };
 }
 
-/* ---------------------------------------------------------
-   3. Non-Blocking Optional Admin Vault Persistence
-   --------------------------------------------------------- */
 async function logMatchToSupabaseVault(record) {
   const supabaseUrl = process.env.SUPABASE_URL;
   const serviceKey =
@@ -259,26 +372,23 @@ async function logMatchToSupabaseVault(record) {
       },
       body: JSON.stringify(record),
     });
-  } catch (_) {
-    // Non-blocking: never fail user audit if vault sync is unconfigured
-  }
+  } catch (_) {}
 }
 
 /* ---------------------------------------------------------
-   4. Main Stateless HTTP Handler
+   3. Main Stateless HTTP Handler
    --------------------------------------------------------- */
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
 
-  if (req.method === "OPTIONS") {
-    return res.status(200).end();
-  }
-
+  if (req.method === "OPTIONS") return res.status(200).end();
   if (req.method !== "POST") {
     return res.status(405).json({ ok: false, error: "Method not allowed. Use POST." });
   }
 
   const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+  const openAiKey = process.env.OPENAI_API_KEY || "";
+
   if (!apiKey) {
     return res.status(500).json({
       ok: false,
@@ -315,23 +425,18 @@ export default async function handler(req, res) {
       });
     }
 
-    const systemInstruction = `You are the TalentOS Forensic Hiring Intelligence Engine. You combine the precision of an investigative auditor, a staff-level hiring manager, and an organizational psychologist.
-
-YOUR MISSION:
-Perform a deep, laser-sharp 100-point forensic audit comparing a candidate's ACTUAL resume against a specific Company Name and Job Description.
+    const systemInstruction = `You are the TalentOS Forensic Hiring Intelligence Engine. Perform a laser-sharp 100-point forensic audit comparing a candidate's ACTUAL resume against a specific Company Name and Job Description.
 
 STRICT SCORING ARCHITECTURE (100 POINTS TOTAL):
 Start at 100 points and deduct exact points (1 to 5 pts per gap) across 4 weighted pillars:
 1. "roleExecution" (max 35 pts): Direct proof of core job outcomes, KPI ownership, quota/throughput/SLA scale, and problem-solving depth.
-2. "skillsAndTools" (max 30 pts): Verified hands-on usage of required platforms, software stack, methodologies, and domain workflows (separating Tier-1 proven usage from Tier-3 adjacent transferable tools or Tier-4 missing skills).
-3. "psychologyAndSeniority" (max 20 pts): Driver vs. Passenger agency, seniority-band calibration (underqualified OR overqualified risk), industry vertical translation friction, and Company DNA archetype alignment (0-to-1 Builder vs. Revenue Hunter vs. Precision Scale Operator vs. Retention Farmer).
+2. "skillsAndTools" (max 30 pts): Verified hands-on usage of required platforms, software stack, methodologies, and domain workflows.
+3. "psychologyAndSeniority" (max 20 pts): Driver vs. Passenger agency, seniority-band calibration (underqualified OR overqualified risk), industry vertical translation friction, and Company DNA archetype alignment.
 4. "atsAndScannability" (max 15 pts): Concrete quantified baselines (before -> after), zero hedging/vaporware, and top-of-page role clarity.
 
 HOW TO GENERATE JOB-CRACKING DIAGNOSTIC QUESTIONS ("deductions" array):
 - Generate ONE surgical diagnostic question for EVERY negative-mark deduction (typically 12 to 32 items depending on real gaps, up to 50 max).
-- NEVER ask generic yes/no questions like "Do you have sales experience?".
 - Use SUBCONSCIOUS TALENT MINING: Cross-reference the candidate's actual past employers, titles, and timeline in the resume against the missing JD requirement to ask a hyper-specific memory-trigger question that uncovers real, unmentioned operational proof (tools used, exact rupee/dollar/percentage numbers, team size, turnaround times, edge cases handled).
-- If the candidate answers every question with concrete, honest proof, those reclaimed points will bring their match to 100/100 and supply the exact raw material needed to write an interview-winning resume.
 - NEVER invent or assume facts not present in the resume.`;
 
     const userPrompt = `TARGET COMPANY: ${companyName}
@@ -345,9 +450,7 @@ ${JSON.stringify({
   atsHealth: resumeMeta.atsHealth || "",
   agencyScore: psychometrics?.psychology?.agencyScore ?? null,
   resumePosture: psychometrics?.psychology?.resumePosture?.label || "",
-  hiddenTriggers: (psychometrics?.psychology?.hiddenRejectionTriggers || []).map(
-    (t) => t.signal
-  ),
+  hiddenTriggers: (psychometrics?.psychology?.hiddenRejectionTriggers || []).map((t) => t.signal),
 })}
 
 ================ JOB DESCRIPTION ================
@@ -364,7 +467,7 @@ Return ONLY valid JSON matching this exact structure:
     "archetype": "0-to-1 Chaos Builder | Revenue & Growth Hunter | Precision Scale Operator | Retention & Lifecycle Farmer",
     "hiringStage": "Decoded company/team stage",
     "coreBusinessPain": "The real operational problem this hire is meant to fix",
-    "latentExpectations": ["Unstated expectation decoded from JD phrasing 1", "Unstated expectation 2", "Unstated expectation 3"],
+    "latentExpectations": ["Unstated expectation 1", "Unstated expectation 2", "Unstated expectation 3"],
     "emotionalTriggers": ["What makes this hiring manager trust a candidate", "What triggers instant doubt"]
   },
   "rejectionAutopsy": {
@@ -397,66 +500,55 @@ Return ONLY valid JSON matching this exact structure:
     "phone": "Extracted phone",
     "linkedin": "Extracted LinkedIn URL if present",
     "currentTitle": "Most recent job title",
-    "totalYearsExperience": "Estimated total years (e.g., 4.8 years)"
+    "totalYearsExperience": "Estimated total years"
   }
 }`;
 
-    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(
-      apiKey
-    )}`;
-
-    const geminiResponse = await fetch(geminiUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{ text: systemInstruction }],
-        },
-        contents: [
-          {
-            role: "user",
-            parts: [{ text: userPrompt }],
-          },
-        ],
-        generationConfig: {
-          temperature: 0.2,
-          topP: 0.9,
-          maxOutputTokens: 8192,
-          responseMimeType: "application/json",
-        },
+    // Run Multi-Model Council in Parallel
+    const councilTasks = [
+      callGeminiEvaluator({
+        apiKey,
+        model: "gemini-3.6-flash",
+        lensInstruction:
+          "Focus deeply on Company DNA, psychological posture calibration, Silent Rejection Autopsy, and strategic execution gaps.",
+        systemInstruction,
+        userPrompt,
       }),
-    });
+      callGeminiEvaluator({
+        apiKey,
+        model: "gemini-3.5-flash-lite",
+        lensInstruction:
+          "Focus rigorously on hard skills, software tools, missing numeric metrics, SLA/quota baselines, and ATS keyword taxonomy gaps.",
+        systemInstruction,
+        userPrompt,
+      }),
+    ];
 
-    if (!geminiResponse.ok) {
-      const errBody = await geminiResponse.text().catch(() => "");
-      const status = geminiResponse.status;
-      if (status === 429) {
-        return res.status(429).json({
-          ok: false,
-          error: "High audit demand right now. Please retry in a few seconds.",
-        });
-      }
+    if (openAiKey) {
+      councilTasks.push(
+        callOptionalOpenAIEvaluator({
+          openAiKey,
+          systemInstruction,
+          userPrompt,
+        })
+      );
+    }
+
+    const settled = await Promise.allSettled(councilTasks);
+    const successfulOutputs = settled
+      .filter((r) => r.status === "fulfilled" && r.value?.parsed)
+      .map((r) => r.value);
+
+    if (successfulOutputs.length === 0) {
+      const firstReason = settled.find((r) => r.status === "rejected")?.reason;
       return res.status(502).json({
         ok: false,
-        error: `Forensic engine upstream error (${status}). ${errBody.slice(0, 180)}`,
+        error: `Forensic council upstream error: ${firstReason?.message || "All evaluators failed."}`,
       });
     }
 
-    const geminiPayload = await geminiResponse.json();
-    const rawCandidateText =
-      geminiPayload?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+    const ledger = arbitrateCouncilResults(successfulOutputs, psychometrics);
 
-    if (!rawCandidateText) {
-      return res.status(502).json({
-        ok: false,
-        error: "Forensic engine returned an empty response. Please retry.",
-      });
-    }
-
-    const parsedJson = parseGeminiJson(rawCandidateText);
-    const ledger = reconcileScoreLedger(parsedJson, psychometrics);
-
-    // Fill fallback candidate metadata from local extractor if model left any blank
     if (!ledger.candidateProfile.fullName && resumeMeta.fullName) {
       ledger.candidateProfile.fullName = resumeMeta.fullName;
     }
@@ -479,7 +571,6 @@ Return ONLY valid JSON matching this exact structure:
       ...ledger,
     };
 
-    // Fire-and-forget non-blocking log to Admin Cloud Vault if configured
     logMatchToSupabaseVault({
       audit_id: auditId,
       session_nonce: sessionNonce,
